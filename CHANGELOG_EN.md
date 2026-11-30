@@ -8,6 +8,8 @@
 
 ## v1.15.0(main)
 
+- feat: |Code reader| Add a read-only API client filtered by mailbox, sender, subject and request time, with ambiguous-code detection and stale/cross-mailbox tests.
+
 - docs: |Private deployment| Use a manual-only deployment workflow for aisz without upstream-sync or tag triggers.
 
 ### Features
