@@ -8,6 +8,8 @@
 
 ## v1.15.0(main)
 
+- docs: |私人部署| aisz 分支使用仅手动触发的部署工作流，禁用上游同步触发和标签触发。
+
 ### Features
 
 - feat: |邮箱| 邮件详情支持按需摘要和原地翻译，包括 HTML 邮件；生成摘要时仍可切回原文，切换桌面和移动阅读布局时恢复原文。使用 `ENABLE_MAIL_PROCESSING` 开启站点提供的 AI 服务（默认关闭），支持 Workers AI、OpenAI Chat Completions、OpenAI Responses 和 Claude Messages，共用现有 AI 地址白名单。翻译目标语言可在邮箱设置中选择（#1243、#1244）。

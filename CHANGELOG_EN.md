@@ -8,6 +8,8 @@
 
 ## v1.15.0(main)
 
+- docs: |Private deployment| Use a manual-only deployment workflow for aisz without upstream-sync or tag triggers.
+
 ### Features
 
 - feat: |Mailbox| Add on-demand summaries and in-place translation, including HTML emails. Readers can switch back to the original while a summary is loading, and switching between desktop and mobile readers restores the original. Enable the site's AI service with `ENABLE_MAIL_PROCESSING` (off by default). It supports Workers AI, OpenAI Chat Completions, OpenAI Responses, and Claude Messages and uses the existing AI address allowlist. The translation language can be selected in Mailbox Settings (#1243, #1244).

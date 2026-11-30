@@ -1,19 +1,19 @@
 name: Deploy Backend
 
 on:
-  workflow_run:
-    workflows: [Upstream Sync]
-    types: [completed]
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
+
+concurrency:
+  group: aisz-mail-production
+  cancel-in-progress: false
 
 jobs:
   deploy:
+    if: github.repository == 'yiying6964/cloudflare_temp_email' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -56,6 +56,9 @@ jobs:
           printf '%s\n' "$WRANGLER_TOML_CONTENT" > wrangler.toml
           
           pnpm install --no-frozen-lockfile
+
+          pnpm lint
+          pnpm exec wrangler d1 execute aisz-mail --remote --file ../db/schema.sql
 
           if [ -n "$use_mail_wasm_parser" ]; then
             echo "Using mail-parser-wasm-worker"
