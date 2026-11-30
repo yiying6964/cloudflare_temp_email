@@ -1,0 +1,44 @@
+name = "aisz-mail"
+main = "src/worker.ts"
+compatibility_date = "2026-11-30"
+compatibility_flags = ["nodejs_compat"]
+keep_vars = true
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "mail.aisz.mom", custom_domain = true }]
+
+[assets]
+directory = "../frontend/dist/"
+binding = "ASSETS"
+run_worker_first = true
+
+[vars]
+DEFAULT_LANG = "zh"
+TITLE = "Aisz Mail"
+PREFIX = ""
+DOMAINS = ["in.aisz.mom"]
+DEFAULT_DOMAINS = ["in.aisz.mom"]
+JWT_SECRET = "__JWT_SECRET__"
+PASSWORDS = ["__SITE_PASSWORD__"]
+ADMIN_PASSWORDS = ["__ADMIN_PASSWORD__"]
+DISABLE_ADMIN_PASSWORD_CHECK = false
+DISABLE_USER_SYSTEM = true
+ENABLE_USER_CREATE_EMAIL = false
+DISABLE_ANONYMOUS_USER_CREATE_EMAIL = true
+ENABLE_USER_DELETE_EMAIL = false
+ENABLE_AUTO_REPLY = false
+ENABLE_WEBHOOK = false
+ENABLE_ADDRESS_PASSWORD = true
+ENABLE_ADDRESS_EXPIRY = false
+ENABLE_AGENT_EMAIL_INFO = true
+ENABLE_CHECK_JUNK_MAIL = false
+ENABLE_MAIL_PROCESSING = false
+ENABLE_MAIL_GZIP = false
+ENABLE_REDEEM_CODE = false
+DEFAULT_SEND_BALANCE = 0
+FRONTEND_URL = "https://mail.aisz.mom"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "aisz-mail"
+database_id = "65cdb7fd-7206-4ba6-a20f-54354340900b"
