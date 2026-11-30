@@ -24,7 +24,13 @@ QQ uses its numeric forwarding envelope account after checking the destination a
 This is classification, not authentication or authorization. Headers can be forged. Test each additional provider; BCC, lists and multiple forwarding hops may be unknown or inaccurate.
 Add `-Account original@example.com` to the PowerShell code reader (`--account` in Node) to select only identified messages for that account, together with sender, subject and time filters.
 
-## Local use
+## Separate vault
+
+`Deploy Aisz Vault` is a manual-only workflow that checks out pinned `yiying6964/warden-worker` source and deploys `vault.aisz.mom` with a separate `aisz-vault` database.
+It reuses the existing CF deploy permission and dedicated `VAULT_D1_DATABASE_ID`, `VAULT_JWT_SECRET`, `VAULT_JWT_REFRESH_SECRET`, and `VAULT_ALLOWED_EMAILS` Secrets. It does not trigger mail deployment.
+Each deployment closes registration by default; open it briefly for owner provisioning and close it afterward. The master password is never stored in GitHub. See the source repository's `docs/aisz-deployment.md` for recovery and limitations.
+
+## Local credentials and code reader
 
 Windows credentials are protected by current-user DPAPI in the sibling `.private` directory. Never commit it.
 Run `deploy/show-access.ps1` locally to view sign-in credentials; do not paste the output into chats or logs.

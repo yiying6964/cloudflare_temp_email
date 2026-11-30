@@ -21,7 +21,13 @@ QQ 优先匹配信封发件地址中的数字账号，并核对目标和 X-QQ-AU
 此功能仅作归类，不是身份认证；邮件头可伪造，不能用于授权。其他服务商须分别实测，密送、列表和多次转发可能未知或推断不准确。
 验证码查询增加 `-Account 原邮箱地址`（Node CLI 为 `--account`），只选择已识别且来源相符的邮件，再结合原有发件人、主题、时间筛选。
 
-## 本机使用
+## 独立密码库
+
+`Deploy Aisz Vault` 为仅手动触发的独立流程，检出固定版本的 `yiying6964/warden-worker`，部署到 `vault.aisz.mom` 和独立数据库 `aisz-vault`。
+它复用本仓库现有 CF 部署权限，使用独立的 `VAULT_D1_DATABASE_ID`、`VAULT_JWT_SECRET`、`VAULT_JWT_REFRESH_SECRET`、`VAULT_ALLOWED_EMAILS` Secrets，不触发邮局部署。
+每次部署默认关闭注册，开户时短暂开启，完成后关闭。主密码不存入 GitHub。密码库的备份与限制见源码仓库 `docs/aisz-deployment.md`。
+
+## 本机凭据与验证码
 
 Windows 凭据以当前用户 DPAPI 加密保存在仓库旁的 `.private` 目录。勿提交此目录。
 需要网页登录时，本机运行 `deploy/show-access.ps1` 查看密码；不要把输出粘贴到聊天或日志。
