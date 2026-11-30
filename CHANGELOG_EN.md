@@ -8,6 +8,8 @@
 
 ## v1.15.0(main)
 
+- feat: |Unified inbox| Infer registered accounts from QQ forwarding envelopes or recipient headers on a shared inbox; display unknown for missing or ambiguous matches and expose attribution to APIs and the code reader.
+
 - feat: |Code reader| Add a read-only API client filtered by mailbox, sender, subject and request time, with ambiguous-code detection and stale/cross-mailbox tests.
 
 - docs: |Private deployment| Use a manual-only deployment workflow for aisz without upstream-sync or tag triggers.

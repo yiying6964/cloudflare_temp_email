@@ -3,6 +3,8 @@ import { Context } from 'hono'
 import { handleMailListQuery, updateAddressUpdatedAt } from '../common'
 import { commonParseMail } from '../utils/mail_parser'
 import { resolveRawEmailRow } from '../gzip'
+import { identifyForwardingAccount } from '../utils/forwarding_account';
+import { annotateMailList, loadForwardingAccounts } from '../utils/forwarding_account_store';
 
 const toParsedMailRow = async (row: Record<string, unknown>): Promise<Record<string, unknown>> => {
     const raw = typeof row.raw === 'string' ? row.raw : '';
@@ -28,11 +30,11 @@ const listParsedMails = async (c: Context<HonoCustomType>) => {
     if (!address) return c.json({ "error": "No address" }, 400);
     const { limit, offset } = c.req.query();
     if (Number.parseInt(offset) <= 0) updateAddressUpdatedAt(c, address);
-    const listRes = await handleMailListQuery(c,
+    const listRes = await annotateMailList(c, await handleMailListQuery(c,
         `SELECT * FROM raw_mails where address = ?`,
         `SELECT count(*) as count FROM raw_mails where address = ?`,
         [address], limit, offset
-    );
+    ));
     if (listRes.status !== 200) return listRes;
     const { results, count } = await listRes.json() as { results: Record<string, unknown>[], count: number };
     const parsed = await Promise.all(results.map(toParsedMailRow));
@@ -47,7 +49,8 @@ const getParsedMail = async (c: Context<HonoCustomType>) => {
     ).bind(mail_id, address).first();
     if (!row) return c.json(null);
     const resolved = await resolveRawEmailRow(row);
-    return c.json(await toParsedMailRow(resolved as Record<string, unknown>));
+    return c.json(await toParsedMailRow({ ...resolved,
+        ...identifyForwardingAccount(resolved, await loadForwardingAccounts(c)) }));
 };
 
 export default { listParsedMails, getParsedMail };

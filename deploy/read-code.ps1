@@ -2,8 +2,9 @@ param(
     [Parameter(Mandatory=$true)][string]$Sender,
     [Parameter(Mandatory=$true)][string]$Subject,
     [Parameter(Mandatory=$true)][string]$Since,
-    [ValidateSet('inbox','verify-isolation')][string]$Mailbox = 'inbox',
-    [ValidateRange(4,8)][int]$Digits = 6
+    [ValidatePattern('^[a-z0-9][a-z0-9-]{0,63}$')][string]$Mailbox = 'inbox',
+    [ValidateRange(4,8)][int]$Digits = 6,
+    [string]$Account
 )
 $ErrorActionPreference = 'Stop'
 $privateDir = Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) '.private'
@@ -17,7 +18,9 @@ try {
     $env:MAIL_SITE_PASSWORD = [Net.NetworkCredential]::new('', $credentials.SITE_PASSWORD).Password
     $env:MAIL_API_BASE = 'https://mail.aisz.mom'
     $address = [Net.NetworkCredential]::new('', $mail.address).Password
-    node (Join-Path $PSScriptRoot '../scripts/read-verification-code.mjs') --address $address --sender $Sender --subject $Subject --since $Since --digits $Digits
+    $accountArgs = @()
+    if ($Account) { $accountArgs = @('--account', $Account) }
+    node (Join-Path $PSScriptRoot '../scripts/read-verification-code.mjs') --address $address --sender $Sender --subject $Subject --since $Since --digits $Digits @accountArgs
     $result = $LASTEXITCODE
 } finally {
     $env:MAIL_ADDRESS_JWT = $oldJwt

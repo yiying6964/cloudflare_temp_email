@@ -4,6 +4,14 @@ import { selectCode } from './read-verification-code.mjs';
 
 const options = { address: 'inbox@in.aisz.mom', sender: 'test@example.com', subject: 'verification', since: '2026-11-30T08:00:00Z' };
 const mail = { id: 1, address: options.address, sender: 'Test <test@example.com>', subject: 'Verification code', text: 'Your code is 123456.', created_at: '2026-11-30 08:01:00' };
+
+test('shared inbox account selection rejects unknown, ambiguous and other accounts', () => {
+  const selected = { ...options, account: 'me@qq.com' };
+  const good = { ...mail, account_status: 'identified', forwarding_account: 'me@qq.com' };
+  assert.equal(selectCode([good], selected).code, '123456');
+  assert.equal(selectCode([mail, { ...good, id: 2, forwarding_account: 'other@qq.com' },
+    { ...good, id: 3, account_status: 'ambiguous' }], selected).status, 'not_found');
+});
 test('extracts a fresh code and deduplicates the same message', () => {
   assert.deepEqual(selectCode([mail, mail], options), { status: 'found', code: '123456', mail_id: 1, received_at: mail.created_at });
 });

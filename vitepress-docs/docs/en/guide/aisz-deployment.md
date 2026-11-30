@@ -14,6 +14,16 @@ Read bodies through /api/parsed_mails and filter by account, service, and the cu
 Test unauthorized access, mailbox isolation, real forwarding, and duplicate/stale codes separately.
 Database fixtures are not proof of successful SMTP delivery.
 
+## Forwarding accounts and unified inbox
+
+Forward multiple accounts to `inbox@in.aisz.mom`, retaining originals. No per-account receiving addresses are required.
+Register the shared receiving address, original account and label under Manage forwarding account labels. Multiple entries may share a receiving address. The current-page search includes labels and accounts, not other pages.
+`GET /admin/forwarding_accounts` lists entries; admin-only `POST /admin/forwarding_accounts` accepts `{address, source, label}` for an existing receiving mailbox. Configuration is stored in D1 settings without migrations or publishing account data in source code.
+Admin mail endpoints and `/api/parsed_mails`, `/api/parsed_mail/:id` return `account_label`, `forwarding_account`, `account_status` and `account_method`. Status is identified, unknown or ambiguous; the latter two display Unknown and have null account fields. Mailbox JWT isolation remains, but original accounts sharing one receiving mailbox are not separate security boundaries.
+QQ uses its numeric forwarding envelope account after checking the destination and X-QQ-AUTO-FWD marker. Other messages match a unique registered account in To, Cc, Delivered-To, X-Original-To or X-Forwarded-To; conflicting matches remain ambiguous. From and message bodies are never account evidence. Historical messages are classified at read time without modifying them.
+This is classification, not authentication or authorization. Headers can be forged. Test each additional provider; BCC, lists and multiple forwarding hops may be unknown or inaccurate.
+Add `-Account original@example.com` to the PowerShell code reader (`--account` in Node) to select only identified messages for that account, together with sender, subject and time filters.
+
 ## Local use
 
 Windows credentials are protected by current-user DPAPI in the sibling `.private` directory. Never commit it.

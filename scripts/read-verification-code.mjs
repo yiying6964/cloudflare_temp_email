@@ -12,7 +12,7 @@ function senderAddress(value = '') {
   return (match ? match[1] : value).trim().toLowerCase();
 }
 
-export function selectCode(messages, { address, sender, subject, since, digits = 6 }) {
+export function selectCode(messages, { address, sender, subject, since, digits = 6, account }) {
   const cutoff = Date.parse(since);
   if (!address || !sender || !subject || !Number.isFinite(cutoff)
       || !/(Z|[+-]\d\d:\d\d)$/.test(since) || !Number.isInteger(digits)
@@ -24,6 +24,8 @@ export function selectCode(messages, { address, sender, subject, since, digits =
   for (const mail of messages) {
     if (seen.has(mail.id)) continue;
     seen.add(mail.id);
+    if (account && (mail.account_status !== 'identified'
+        || mail.forwarding_account?.toLowerCase() !== account.toLowerCase())) continue;
     if ((mail.address || mail.to || '').toLowerCase() !== address.toLowerCase()
         || senderAddress(mail.sender) !== sender.toLowerCase()
         || !String(mail.subject || '').toLowerCase().includes(subject.toLowerCase())
@@ -70,6 +72,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const { values } = parseArgs({ options: {
       address: { type: 'string' }, sender: { type: 'string' },
+      account: { type: 'string' },
       subject: { type: 'string' }, since: { type: 'string' }, digits: { type: 'string', default: '6' },
     } });
     const result = await readCode({ ...values, digits: Number(values.digits) });

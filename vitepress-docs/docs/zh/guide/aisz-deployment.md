@@ -11,6 +11,16 @@
 通过 /api/parsed_mails 获取正文，在调用端按账号、服务和本次验证码请求时间筛选。
 须分别验证未授权拒绝、邮箱隔离、真实转发和重复/过期验证码，不能将数据库测试数据视为真实投递测试。
 
+## 转发账号与统一收件箱
+
+多个原邮箱统一转发到 `inbox@in.aisz.mom`，保留原邮件，不需要每个账号一个接收地址。
+管理员邮件页的“管理转发账号备注”登记统一接收地址、原邮箱和备注；多个账号可使用相同接收地址。当前页筛选支持搜索账号和备注，不是跨页搜索。
+`GET /admin/forwarding_accounts` 返回登记项；`POST /admin/forwarding_accounts` 接收 `{address, source, label}`，管理员只能为已存在的接收地址保存。配置保存在 D1 settings，无需迁移，账号资料不写入公开源码。
+管理邮件接口和 `/api/parsed_mails`、`/api/parsed_mail/:id` 返回 `account_label`、`forwarding_account`、`account_status`、`account_method`。状态为 identified、unknown 或 ambiguous；后两种显示“未知”，账号字段为 null。邮箱 JWT 仍限制接收邮箱访问，但共用同一接收邮箱的原账号不构成独立安全隔离。
+QQ 优先匹配信封发件地址中的数字账号，并核对目标和 X-QQ-AUTO-FWD。其他邮件匹配 To、Cc、Delivered-To、X-Original-To、X-Forwarded-To 中唯一的已登记账号；多个匹配不猜测。From、正文不用于来源识别。历史邮件在读取时识别，不改写原邮件。
+此功能仅作归类，不是身份认证；邮件头可伪造，不能用于授权。其他服务商须分别实测，密送、列表和多次转发可能未知或推断不准确。
+验证码查询增加 `-Account 原邮箱地址`（Node CLI 为 `--account`），只选择已识别且来源相符的邮件，再结合原有发件人、主题、时间筛选。
+
 ## 本机使用
 
 Windows 凭据以当前用户 DPAPI 加密保存在仓库旁的 `.private` 目录。勿提交此目录。

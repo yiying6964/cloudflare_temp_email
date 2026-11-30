@@ -1,6 +1,8 @@
 import { Context } from "hono";
 import { handleMailListQuery } from "../common";
 import { resolveRawEmailRow } from "../gzip";
+import { identifyForwardingAccount } from '../utils/forwarding_account';
+import { annotateMailList, loadForwardingAccounts } from '../utils/forwarding_account_store';
 
 export default {
     getMails: async (c: Context<HonoCustomType>) => {
@@ -10,11 +12,11 @@ export default {
         const filterQuerys = [addressQuery].filter((item) => item).join(" and ");
         const finalQuery = filterQuerys.length > 0 ? `where ${filterQuerys}` : "";
         const filterParams = [...addressParams]
-        return await handleMailListQuery(c,
+        return await annotateMailList(c, await handleMailListQuery(c,
             `SELECT * FROM raw_mails ${finalQuery}`,
             `SELECT count(*) as count FROM raw_mails ${finalQuery}`,
             filterParams, limit, offset
-        );
+        ));
     },
     getUnknowMails: async (c: Context<HonoCustomType>) => {
         const { limit, offset } = c.req.query();
@@ -31,7 +33,8 @@ export default {
             `SELECT * FROM raw_mails WHERE id = ?`
         ).bind(id).first();
         if (!result) return c.json(null);
-        return c.json(await resolveRawEmailRow(result));
+        const row = await resolveRawEmailRow(result);
+        return c.json({ ...row, ...identifyForwardingAccount(row, await loadForwardingAccounts(c)) });
     },
     deleteMail: async (c: Context<HonoCustomType>) => {
         const { id } = c.req.param();

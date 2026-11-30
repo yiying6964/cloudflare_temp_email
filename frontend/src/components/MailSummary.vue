@@ -25,6 +25,9 @@ const receivedAt = computed(() => new Date(`${props.mail.created_at} UTC`));
 
 <template>
   <div class="mail-summary">
+    <div v-if="mail.account_status" class="mail-summary-recipient">
+      <n-ellipsis :title="t('accountClassificationHint')"><n-text :type="mail.account_label ? 'success' : 'default'">{{ t('forwardingAccount') }}: {{ mail.account_label ? `${mail.account_label} · ${mail.forwarding_account}` : t('unknownAccount') }}</n-text></n-ellipsis>
+    </div>
     <n-flex align="center" :wrap="false" :size="6">
       <div class="mail-summary-sender" :title="mail.source">
         <span v-if="enableMailReadStatus && mail.is_unread === 1" class="mail-summary-unread-dot" />

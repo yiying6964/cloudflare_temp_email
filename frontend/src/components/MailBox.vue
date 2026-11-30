@@ -95,6 +95,8 @@ const data = computed(() => {
   return rawData.value.filter(mail => {
     // Search in subject, text, message fields
     const searchFields = [
+      mail.account_label || '',
+      mail.forwarding_account || '',
       mail.subject || '',
       mail.text || '',
       mail.message || ''

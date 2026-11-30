@@ -196,6 +196,10 @@ const handleSaveToS3 = async (filename, blob) => {
 <template>
   <div class="mail-content-renderer">
     <div class="mail-details">
+      <div v-if="mail.account_status" class="mail-address" :title="t('accountClassificationHint')">
+        <n-text depth="3" class="mail-address-label">{{ t('forwardingAccount') }}</n-text>
+        <n-text :type="mail.account_label ? 'success' : 'default'">{{ mail.account_label ? `${mail.account_label} · ${mail.forwarding_account}` : t('unknownAccount') }}</n-text>
+      </div>
       <div class="mail-address">
         <n-text depth="3" class="mail-address-label">{{ t('from') }}</n-text>
         <n-text depth="2">{{ mail.source }}</n-text>

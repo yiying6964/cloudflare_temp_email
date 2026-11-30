@@ -19,8 +19,12 @@ import ip_blacklist_settings from './ip_blacklist_settings'
 import ai_extract_settings from './ai_extract_settings'
 import config_api from './config_api'
 import redeem_code_api from '../redeem_api/admin_redeem_code_api'
+import { listForwardingAccounts, saveForwardingAccount } from './forwarding_accounts';
 
 export const api = new Hono<HonoCustomType>()
+
+api.get('/admin/forwarding_accounts', listForwardingAccounts);
+api.post('/admin/forwarding_accounts', saveForwardingAccount);
 
 // address
 api.get('/admin/address', address_api.listAddresses)
