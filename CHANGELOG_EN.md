@@ -8,6 +8,8 @@
 
 ## v1.15.0(main)
 
+- feat: |Unified entry| Add a standalone static hub linking mail administration and the vault, without credential sharing or data access; deploy manually only.
+
 - chore: |Deployment| Add a separate manual vault deployment with pinned source and frontend; leave the mail service and automatic update settings unchanged.
 
 - feat: |Unified inbox| Infer registered accounts from QQ forwarding envelopes or recipient headers on a shared inbox; display unknown for missing or ambiguous matches and expose attribution to APIs and the code reader.

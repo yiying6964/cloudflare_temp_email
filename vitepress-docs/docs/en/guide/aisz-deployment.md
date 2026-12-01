@@ -24,6 +24,12 @@ QQ uses its numeric forwarding envelope account after checking the destination a
 This is classification, not authentication or authorization. Headers can be forged. Test each additional provider; BCC, lists and multiple forwarding hops may be unknown or inaccurate.
 Add `-Account original@example.com` to the PowerShell code reader (`--account` in Node) to select only identified messages for that account, together with sender, subject and time filters.
 
+## Unified entry
+
+`https://hub.aisz.mom` is a standalone static portal in `portal/`, deployed as `aisz-hub`. It links to `https://mail.aisz.mom/admin` and `https://vault.aisz.mom/#/vault` in new tabs with separate authentication.
+The portal is navigation, not single sign-on or a combined data view. It stores no credentials, has no database bindings, and loads no JavaScript, third-party fonts or analytics. CSP blocks scripts, connections and embeds. Links do not pass referrers or opener access. The landing page is public because it contains navigation only; application access controls are unchanged.
+`Deploy Aisz Hub` is manual-only and uses the existing CF deployment Secret. It deploys only the hub, not mail or vault. Run `node --test portal/portal.test.mjs` for checks and `wrangler dev --config portal/wrangler.toml` for local preview.
+
 ## Separate vault
 
 `Deploy Aisz Vault` is a manual-only workflow that checks out pinned `yiying6964/warden-worker` source and deploys `vault.aisz.mom` with a separate `aisz-vault` database.

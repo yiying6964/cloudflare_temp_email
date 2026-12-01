@@ -21,6 +21,12 @@ QQ 优先匹配信封发件地址中的数字账号，并核对目标和 X-QQ-AU
 此功能仅作归类，不是身份认证；邮件头可伪造，不能用于授权。其他服务商须分别实测，密送、列表和多次转发可能未知或推断不准确。
 验证码查询增加 `-Account 原邮箱地址`（Node CLI 为 `--account`），只选择已识别且来源相符的邮件，再结合原有发件人、主题、时间筛选。
 
+## 统一入口
+
+`https://hub.aisz.mom` 为独立静态入口，源码在 `portal/`，Worker 名称为 `aisz-hub`。邮件中心链接到 `https://mail.aisz.mom/admin`，密码库链接到 `https://vault.aisz.mom/#/vault`。两者在新标签页打开并独立登录。
+入口不提供单点登录或同屏读取，不存储凭据，不绑定数据库，不加载脚本、第三方字体或分析服务。CSP 禁止脚本、连接和嵌入；链接不传递 referrer 或 opener。入口无需登录，因为只有导航信息；邮件和密码库的访问保护保持不变。
+`Deploy Aisz Hub` 只支持手动触发，使用已有 CF 部署 Secret，仅部署入口，不触发邮件或密码库部署。检查命令为 `node --test portal/portal.test.mjs`，本地预览使用 `wrangler dev --config portal/wrangler.toml`。
+
 ## 独立密码库
 
 `Deploy Aisz Vault` 为仅手动触发的独立流程，检出固定版本的 `yiying6964/warden-worker`，部署到 `vault.aisz.mom` 和独立数据库 `aisz-vault`。

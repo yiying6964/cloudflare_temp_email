@@ -1,0 +1,32 @@
+name: Deploy Aisz Hub
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aisz-hub-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'yiying6964/cloudflare_temp_email' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Test static portal
+        run: node --test portal/portal.test.mjs
+      - name: Deploy static portal only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: npx --yes wrangler@4.163.0 deploy --config portal/wrangler.toml
