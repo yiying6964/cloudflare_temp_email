@@ -1,0 +1,92 @@
+name: Test Cloudflare SMTP (Temporary)
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: aisz-smtp-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: github.repository == 'yiying6964/cloudflare_temp_email' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Send one message through Cloudflare SMTP
+        env:
+          CF_SMTP_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SMTP_TEST_RECIPIENT: ${{ secrets.SMTP_TEST_RECIPIENT }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import smtplib
+          import ssl
+          import sys
+          from email.message import EmailMessage
+          from email.policy import SMTP
+          from email.utils import formatdate, make_msgid
+
+          token = os.environ["CF_SMTP_TOKEN"]
+          recipient = os.environ["SMTP_TEST_RECIPIENT"]
+          auth_payload = base64.b64encode(("\0api_token\0" + token).encode()).decode()
+          stage = "configuration"
+          client = None
+
+          def report(code, message):
+              if isinstance(message, bytes):
+                  message = message.decode("utf-8", errors="replace")
+              message = str(message).replace(token, "[redacted]").replace(auth_payload, "[redacted]")
+              print(json.dumps({"stage": stage, "code": code, "message": message[:800]}), flush=True)
+
+          try:
+              if not token or not recipient or "\n" in recipient or "\r" in recipient:
+                  raise ValueError("Missing or invalid test configuration")
+              stage = "tls_connect"
+              client = smtplib.SMTP_SSL("smtp.mx.cloudflare.net", 465, timeout=25, context=ssl.create_default_context())
+              report(220, "TLS connection established with certificate validation")
+              stage = "ehlo"
+              code, message = client.ehlo("mail.aisz.mom")
+              report(code, message)
+              if code != 250:
+                  sys.exit(2)
+              stage = "authentication"
+              code, message = client.auth("PLAIN", lambda challenge=None: "\0api_token\0" + token)
+              report(code, message)
+              stage = "mail_from"
+              code, message = client.mail("inbox@in.aisz.mom")
+              report(code, message)
+              if code != 250:
+                  sys.exit(2)
+              stage = "rcpt_to_unverified"
+              code, message = client.rcpt(recipient)
+              report(code, message)
+              if code not in (250, 251):
+                  sys.exit(2)
+              mail = EmailMessage(policy=SMTP)
+              mail["From"] = "Aisz Mail <inbox@in.aisz.mom>"
+              mail["To"] = recipient
+              mail["Subject"] = "Aisz SMTP free-plan test " + os.environ["GITHUB_RUN_ID"]
+              mail["Date"] = formatdate(localtime=False)
+              mail["Message-ID"] = make_msgid(domain="in.aisz.mom")
+              mail.set_content("This is the single SMTP test you requested. The recipient has not been verified in Cloudflare. No paid plan or automatic sending was enabled.")
+              stage = "message_submission"
+              code, message = client.data(mail.as_bytes())
+              report(code, message)
+              if code != 250:
+                  sys.exit(2)
+              report(code, "Cloudflare accepted the message; mailbox delivery still requires confirmation")
+          except smtplib.SMTPResponseException as error:
+              report(error.smtp_code, error.smtp_error)
+              sys.exit(2)
+          except (OSError, smtplib.SMTPException, ValueError) as error:
+              report(None, error)
+              sys.exit(2)
+          finally:
+              if client is not None:
+                  client.close()
+          PY
