@@ -52,6 +52,9 @@ QQ 优先提取信封发件地址中的数字账号，并核对目标和 X-QQ-AU
 
 ## 本机凭据与验证码
 
+其他软件可调用独立的 [限定邮箱取码 API](./feature/code-api.md)：`https://codes.aisz.mom/v1/code`。
+它使用单独的邮箱限定 Token，不需要站点密码或统一收件箱 JWT。旧查询脚本和收件服务保持可用。
+
 密码库更改登录邮箱使用管理员限时授权，不启用发件服务。独立 Worker 的
 `EMAIL_CHANGE_GRANT` Secret 限定用户、旧/新邮箱、当前安全戳、有效期和一次性授权码哈希。
 网页使用现有主密码重新封装密码库密钥，后端原子更新邮箱及认证信息，不改动条目密文。
@@ -66,7 +69,7 @@ Windows 凭据以当前用户 DPAPI 加密保存在仓库旁的 `.private` 目�
 省略 `-Digits` 时，有明确提示的代码自动识别 4 至 12 位，分格的单个数字（空格、换行或 HTML 单元格）只在提示后合并；无提示的纯数字仍沿用六位兜底。显式 `-Digits 6` 则严格限制六位，不会截取更长代码的一部分。`-Digits` 的范围扩展为 4 至 12，混合码按字符数计算。`-Format numeric` 限定纯数字，`-Format mixed` 限定同时含字母和数字；其他纯字母格式须显式用 `-Format letters -Digits 长度`。Node CLI 对应 `--format` / `--digits`，模块调用对应 `format` / `digits`。
 原命令无需改动，账号、发件人、主题、时间筛选保持有效。不猜测无提示的分格数字或多段数字组，不支持带连字符的分组验证码。它不是所有服务的通用解析器，不验证发件人身份，也不自动登录。
 样本核查只读取 QQ 搜索摘要和已读邮件正文，不改变未读状态；回归覆盖分格数字、十位字母、双语登录码、安全代码、2FA 主题、临时注册与混合码等模板。测试中的验证码、地址及无关身份信息均已替换，不把原邮件或有效凭据提交到仓库。
-此功能在调用端脚本中实现，不需要重新部署 Worker，也不修改邮件和转发配置。
+提取规则在 `shared/verification-code.mjs` 中由本机脚本和专用取码 Worker 复用。修改本机脚本立即生效；云端规则更新须手动部署 Deploy Aisz Code API，不会自动部署邮局或改变转发配置。
 仅在等待验证码期间每隔 3 至 10 秒调用，并设置总超时；不要持续高频轮询。
 使用其他机器时设置 MAIL_API_BASE、MAIL_ADDRESS_JWT、MAIL_SITE_PASSWORD 后运行 `scripts/read-verification-code.mjs`。
 测试命令：`node --test scripts/read-verification-code.test.mjs`。

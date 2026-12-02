@@ -8,6 +8,8 @@
 
 ## v1.15.0(main)
 
+- feat: |Scoped code API| Add a separately deployed read-only Worker with source-account-scoped hashed tokens, expiry and rate limits; share extraction rules and return recent codes only without changing inbound mail, stored messages or forwarding rules.
+
 - fix: |Code reader| Cover QQ-observed digit cells, ten uppercase letters and additional security-code cues. Infer 4-12 characters only with a cue, retain strict explicit lengths, six-digit fallback and account isolation, and regress using synthetic replacements for codes and identities.
 
 - feat: |Code reader| Support cue-adjacent mixed alphanumeric codes and inert HTML text extraction, preserving numeric codes, case and leading zeroes; add auto/numeric/mixed modes while retaining account filters and ambiguity protection.

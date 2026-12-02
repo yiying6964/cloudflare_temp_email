@@ -66,6 +66,8 @@ instruction. Remove approval after use and verify new-email login, existing item
 decryption and counts. Registration stays closed. See the vault source's
 `docs/aisz-deployment.md` for the operator procedure.
 
+Other software can use the separate [account-scoped code API](./feature/code-api.md) at `https://codes.aisz.mom/v1/code`. Its scoped token replaces the site password/mailbox JWT for this endpoint only; existing mail APIs and local scripts remain available.
+
 Windows credentials are protected by current-user DPAPI in the sibling `.private` directory. Never commit it.
 Run `deploy/show-access.ps1` locally to view sign-in credentials; do not paste the output into chats or logs.
 Run `deploy/read-code.ps1 -Sender 'noreply@example.com' -Subject 'verification' -Since '2026-11-30T08:00:00Z'`.
@@ -74,6 +76,6 @@ Default `-Format auto` supports numeric, cue-adjacent mixed letter/digit codes a
 Omitting `-Digits` now infers 4-12 characters only beside explicit code cues; separated individual digits (spaces, newlines or HTML cells) are joined only after such a cue. Unlabelled numeric codes keep the six-digit fallback. Explicit `-Digits 6` remains strict and never takes part of a longer code. The supported explicit length range is now 4-12 characters. Use `-Format numeric` for digits only, `-Format mixed` for letters plus digits, or explicitly `-Format letters -Digits length` for other alphabetic formats. Node CLI uses `--format` / `--digits`; module callers use `format` / `digits`.
 Existing commands and account/sender/subject/time filters remain valid. Unlabelled digit cells, multi-digit groups and hyphen-separated codes are not guessed. This is not universal parsing or sender authentication and does not log in automatically.
 QQ sample inspection uses search previews and already-read messages without changing unread status. Regression templates cover separated digits, ten letters, bilingual login codes, security codes, 2FA subjects, temporary registration and mixed codes. Codes, identities and unrelated details in tests are synthetic replacements; original mail and live credentials are never committed.
-Only caller-side scripts change; no Worker deployment or mail/forwarding configuration change is needed. Poll only while waiting, at 3-10 second intervals with a timeout.
+Extraction rules in `shared/verification-code.mjs` are shared by the local reader and dedicated code Worker. Local script edits take effect immediately; cloud updates require manual Deploy Aisz Code API dispatch and never deploy the mail Worker or change forwarding. Poll only while waiting, at 3-10 second intervals with a timeout.
 On another machine, set MAIL_API_BASE, MAIL_ADDRESS_JWT and MAIL_SITE_PASSWORD, then run scripts/read-verification-code.mjs.
 Tests: `node --test scripts/read-verification-code.test.mjs`.

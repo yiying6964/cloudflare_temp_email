@@ -1,0 +1,67 @@
+# 限定邮箱取码 API
+
+地址：`POST https://codes.aisz.mom/v1/code`。独立 Worker `aisz-code-api` 只查询既有 D1 邮件表，不注册收件入口、不发信、不修改邮件已读状态。它不部署或替换 `aisz-mail`。
+
+每个随机 256 位 Token 只允许一个原邮箱和一个内部接收地址。客户端只提供这个 Token，不需要站点密码、管理员密码或统一收件箱 JWT。云端只保存 Token 的 SHA-256 摘要及范围策略，不保存明文 Token。初次签发有效期为 90 天，可单独撤销或轮换。
+
+## 调用
+
+先在目标网站请求验证码前记录 `since`，使用带时区的 ISO 时间。只在自己可信的软件后端配置 Token，不要放在网页公开 JavaScript、URL、截图或日志中。
+
+```bash
+curl 'https://codes.aisz.mom/v1/code' \
+  -H "Authorization: Bearer $CODE_API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data '{"account":"your-account@qq.com","sender":"noreply@example.com","subject":"验证码","since":"2026-12-03T10:00:00+08:00"}'
+```
+
+时间仅为格式示例，调用时必须换成本次请求验证码的时间。`account` 必须与 Token 绑定邮箱相同；`sender` 为实际验证码发件邮箱（精确匹配），`subject` 为主题关键词。可选 `max_age_seconds` 默认为 600，允许 30 至 1800；`since` 不能早于当前时间 30 分钟。实际查询从两者中更近的时间开始。只按收件时间过滤，无法判断第三方验证码是否已使用、撤销或提前失效。
+
+可选 `digits` 为 4 至 12 的整数；不填时按明确提示自动判断长度。`format` 为 `auto`（默认）、`numeric`、`mixed` 或 `letters`，与本机提取规则一致。
+
+成功示例（示例验证码）：
+
+```json
+{"status":"found","account":"your-account@qq.com","code":"A1b2C3","received_at":"2026-12-03 02:00:05"}
+```
+
+`received_at` 为 UTC。接口不返回主题、正文、附件、邮件 ID 或其他邮箱的任何候选码。
+
+| HTTP | status | 处理方式 |
+| --- | --- | --- |
+| 200 | found | 使用 code |
+| 200 | not_found | 按 retry_after（默认 5 秒）再查，设置总超时 |
+| 400 / 415 | invalid_request / invalid_json / invalid_content_type | 核对参数、时区和 JSON |
+| 401 | unauthorized | Token 错误、过期或已撤销 |
+| 403 | account_not_allowed | 换成该邮箱自己的 Token |
+| 409 | ambiguous | 不猜测；缩小主题/时间条件 |
+| 413 | request_too_large | 请求 JSON 上限 4 KB |
+| 422 | scan_limit | 缩小 since 时间范围 |
+| 429 | rate_limited | 按 Retry-After 等待 |
+| 500 / 503 | internal_error / unavailable | 停止高频重试，检查服务 |
+
+## 安全与范围
+
+只接受明确 QQ 转发信封标记或 Gmail 转发来源/目标对；仅凭 To/Cc/Delivered-To 推测的来源不会被专用接口授权。缺失、冲突的来源不返回验证码。即使后台看到了一个推测来源，也不一定能在这里取码。
+转发邮件头不是原邮箱身份的密码学证明；接口范围基于这些标记，不应作为支付确认或原账号身份认证。Token 本身则严格限制请求的原邮箱、内部接收地址和只读取码操作，不能调用原邮局的邮件列表、管理员或发件接口。
+
+单次检查最多 50 封近期邮件及合计 1 MiB 原文/解压文本；超限返回 scan_limit，不拿不完整结果猜验证码。按接收时间索引查询；不扫描全部历史邮件。每个 Token 每分钟 30 次、每个 IP 每分钟 60 次，Cloudflare 限流为节点级近似限制，不是全球精确计费计数。建议仅等待验证码时每 5 秒轮询，最多等待 2 分钟。
+接口不开放浏览器跨域调用，不设置缓存、不记录请求正文或 Token。与邮局仍共享 Cloudflare 账户和 D1 配额，不要持续轮询或公开分享 Token。
+
+## 本机使用与运维
+
+凭据保存在仓库旁 `.private/code-api-tokens.clixml`，Token 用当前 Windows 用户 DPAPI 加密。以下展示命令会输出明文，仅在自己的本机终端运行，勿把输出贴入聊天或日志：
+
+```powershell
+.\deploy\show-code-api-access.ps1 -Account 'your-account@qq.com'
+$since = [DateTimeOffset]::Now.ToString('o') # 请求验证码前记录
+.\deploy\call-code-api.ps1 -Account 'your-account@qq.com' -Sender 'noreply@example.com' -Subject '验证码' -Since $since
+```
+
+首次签发或添加新邮箱：`deploy/prepare-code-api-secrets.ps1 -Accounts 'your-account@qq.com'`。默认复用未过期的既有 Token；带 `-Rotate` 则撤销旧 Token 并生成新 Token。`-RevokeId 十二位ID` 单独撤销。该脚本更新本机加密文件及 GitHub `CODE_API_POLICIES` Secret，随后必须手动触发 `Deploy Aisz Code API` 才会在云端生效：
+
+```powershell
+gh workflow run code_api_deploy.yaml --repo yiying6964/cloudflare_temp_email --ref main
+```
+
+没有自动更新、定时任务、新数据库表或邮件数据库迁移。Token 到期检查在每次请求时执行，无需定时清理。测试：`node --test scripts/read-verification-code.test.mjs scripts/code-api.test.mjs`，另运行 Worker lint 和独立配置的 Wrangler dry-run。

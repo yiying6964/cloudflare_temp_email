@@ -1,0 +1,174 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+
+const require = createRequire(realpathSync(fileURLToPath(new URL('../worker/node_modules/wrangler/package.json', import.meta.url))));
+const { build } = require('esbuild');
+const bundle = await build({ entryPoints: [fileURLToPath(new URL('../worker/src/code_api/worker.ts', import.meta.url))],
+  bundle: true, write: false, platform: 'browser', format: 'esm' });
+let worker;
+try { ({ default: worker } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`)); }
+catch (error) { throw new Error(`Code API bundle could not load: ${error.message}`); }
+
+const token = 'aisz_code_' + 'a'.repeat(43);
+const account = '123456@qq.com';
+const destination = 'inbox@example.com';
+const now = () => Date.now();
+const timestamp = milliseconds => new Date(milliseconds).toISOString().slice(0,19).replace('T',' ');
+const baseInput = () => ({ account, sender: 'sender@example.com', subject: 'Verification test', since: new Date(now()-300000).toISOString() });
+const policy = () => ({ id:'012345abcdef', hash:createHash('sha256').update(token).digest('hex'), account, destination,
+  expires_at:new Date(now()+86400000).toISOString(), enabled:true });
+const qqMail = (code='048216') => ({ source:'123456+auto_=inbox=example.com@qq.com', address:destination,
+  raw:`From: Sender <sender@example.com>\r\nTo: ${account}\r\nX-QQ-AUTO-FWD: ${destination}\r\nSubject: Verification test\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nYour verification code is: ${code}`, created_at:timestamp(now()-60000) });
+
+function environment(t, rows = [qqMail()]) {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE raw_mails(id INTEGER PRIMARY KEY, source TEXT, address TEXT, raw TEXT, raw_blob BLOB, created_at TEXT)');
+  db.exec('CREATE INDEX idx_raw_mails_created_at ON raw_mails(created_at)');
+  for (const [index,row] of rows.entries()) db.prepare('INSERT INTO raw_mails VALUES(?,?,?,?,?,?)')
+    .run(index+1,row.source,row.address,row.raw??null,row.raw_blob??null,row.created_at);
+  t.after(()=>db.close());
+  const queries=[];
+  const limiter = { async limit(){return {success:true};} };
+  return { db, queries, env:{ CODE_API_POLICIES:JSON.stringify([policy()]), TOKEN_LIMITER:limiter, IP_LIMITER:limiter,
+    DB:{prepare(sql){assert.match(sql,/^SELECT /);queries.push(sql);return {bind(...args){return {async all(){
+      return {success:true,results:db.prepare(sql).all(...args)};
+    }};}};} } } };
+}
+async function request(env, input=baseInput(), options={}) {
+  const headers={Authorization:`Bearer ${token}`,'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1',...options.headers};
+  return worker.fetch(new Request('https://codes.example.com'+(options.path||'/v1/code'),{
+    method:options.method||'POST', headers,
+    ...((options.method||'POST')==='GET'?{}:{body:options.body??JSON.stringify(input)}) }),env);
+}
+
+test('real Worker entry parses MIME, returns only code metadata and never writes', async t=>{
+  const {env,db,queries}=environment(t);
+  const before=db.prepare('SELECT * FROM raw_mails').all();
+  const response=await request(env);
+  assert.equal(response.status,200);
+  const body=await response.json();
+  assert.deepEqual(Object.keys(body).sort(),['account','code','received_at','status']);
+  assert.equal(body.code,'048216');assert.equal(body.account,account);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.equal(response.headers.get('access-control-allow-origin'),null);
+  assert.deepEqual(db.prepare('SELECT * FROM raw_mails').all(),before);
+  assert.equal(queries.length,2);
+});
+test('missing, forged, expired and revoked tokens fail before database access', async t=>{
+  for(const authorization of ['', 'Bearer invalid', 'Bearer eyJhbGci.fake.jwt','Bearer aisz_code_'+'z'.repeat(43)]) {
+    const {env,queries}=environment(t);
+    assert.equal((await request(env,baseInput(),{headers:{Authorization:authorization}})).status,401);
+    assert.equal(queries.length,0);
+  }
+  for(const changes of [{enabled:false},{expires_at:new Date(now()-1000).toISOString()}]){
+    const {env,queries}=environment(t);env.CODE_API_POLICIES=JSON.stringify([{...policy(),...changes}]);
+    assert.equal((await request(env)).status,401);assert.equal(queries.length,0);
+  }
+});
+test('tokens cannot override source account or receiving destination', async t=>{
+  const {env,queries}=environment(t);
+  for(const value of ['other@gmail.com','123456@qq.com.evil.invalid','*',null,[account]]){
+    assert.equal((await request(env,{...baseInput(),account:value})).status,403);
+  }
+  assert.equal((await request(env,{...baseInput(),address:'other@example.com'})).status,400);
+  assert.equal((await request(env,{...baseInput(),destination:'other@example.com'})).status,400);
+  assert.equal(queries.length,0);
+});
+test('correctly scoped token cannot retrieve another source, destination or weak attribution', async t=>{
+  const row=qqMail();
+  const {env}=environment(t,[{...row,source:'999999+auto_=inbox=example.com@qq.com'},
+    {...row,address:'elsewhere@example.com'},
+    {...row,source:'sender@example.com',raw:row.raw.replace(`X-QQ-AUTO-FWD: ${destination}\r\n`,'')},
+    {...row,source:'sender@example.com',raw:row.raw.replace(`X-QQ-AUTO-FWD: ${destination}`,`X-Original-To: ${account}`)}]);
+  assert.equal((await (await request(env)).json()).status,'not_found');
+});
+test('Gmail forwarding pair has its own token scope', async t=>{
+  const gmail='user@gmail.com';const row=qqMail('a01Bc2');
+  row.source='user+caf_=inbox=example.com@gmail.com';
+  row.raw=row.raw.replace(`To: ${account}\r\nX-QQ-AUTO-FWD: ${destination}`,`To: ${gmail}\r\nDelivered-To: ${gmail}\r\nX-Forwarded-To: ${destination}\r\nX-Forwarded-For: ${gmail} ${destination}`);
+  const {env}=environment(t,[row]);
+  assert.equal((await (await request(env)).json()).status,'not_found');
+  env.CODE_API_POLICIES=JSON.stringify([{...policy(),account:gmail}]);
+  assert.equal((await (await request(env,{...baseInput(),account:gmail})).json()).code,'a01Bc2');
+});
+test('old mail, future mail, wrong sender and wrong subject cannot supply a code', async t=>{
+  const row=qqMail();
+  const {env}=environment(t,[{...row,created_at:timestamp(now()-700000)},
+    {...row,created_at:timestamp(now()+60000)},
+    {...row,raw:row.raw.replace('sender@example.com','wrong@example.com')},
+    {...row,raw:row.raw.replace('Subject: Verification test','Subject: unrelated')}]);
+  assert.equal((await (await request(env,{...baseInput(),since:new Date(now()-1000000).toISOString()})).json()).status,'not_found');
+});
+test('max age and request-since independently exclude older codes', async t=>{
+  const {env}=environment(t,[{...qqMail(),created_at:timestamp(now()-180000)}]);
+  assert.equal((await (await request(env,{...baseInput(),max_age_seconds:60})).json()).status,'not_found');
+  assert.equal((await (await request(env,{...baseInput(),since:new Date(now()-60000).toISOString()})).json()).status,'not_found');
+});
+test('different candidates fail closed without exposing code or mail identifiers', async t=>{
+  const {env}=environment(t,[qqMail('048216'),qqMail('a01Bc2')]);
+  const response=await request(env);assert.equal(response.status,409);
+  assert.deepEqual(await response.json(),{status:'ambiguous'});
+});
+test('invalid body, filters, formats and timestamps never reach the database', async t=>{
+  const {env,queries}=environment(t);
+  const cases=[{since:'2026-01-01T00:00:00Z'},{since:new Date(now()+60000).toISOString()},
+    {since:timestamp(now())},{sender:''},{subject:' '},{max_age_seconds:0},{max_age_seconds:1801},
+    {digits:3},{digits:13},{format:['auto']},{format:'bad'}];
+  for(const value of cases) assert.equal((await request(env,{...baseInput(),...value})).status,400,JSON.stringify(value));
+  assert.equal((await request(env,null,{body:'{'})).status,400);
+  assert.equal((await request(env,null,{body:'x'.repeat(4097)})).status,413);
+  assert.equal((await request(env,baseInput(),{headers:{'Content-Type':'text/plain'}})).status,415);
+  assert.equal(queries.length,0);
+});
+test('PowerShell round-trip timestamps are accepted', async t=>{
+  const {env}=environment(t);const since=new Date(now()-300000).toISOString().replace(/\.\d{3}Z$/,'.1234567Z');
+  assert.equal((await request(env,{...baseInput(),since})).status,200);
+});
+test('rate limiting and missing bindings fail closed without mail queries', async t=>{
+  for(const name of ['IP_LIMITER','TOKEN_LIMITER']){
+    const {env,queries}=environment(t);env[name]={async limit(){return {success:false};}};
+    const response=await request(env);assert.equal(response.status,429);assert.equal(response.headers.get('retry-after'),'60');assert.equal(queries.length,0);
+  }
+  const {env,queries}=environment(t);delete env.TOKEN_LIMITER;
+  assert.equal((await request(env)).status,503);assert.equal(queries.length,0);
+});
+test('scan limits return no partial code and decompression is bounded', async t=>{
+  const tooMany=environment(t,Array.from({length:51},()=>qqMail()));
+  assert.equal((await request(tooMany.env)).status,422);
+  assert.equal(tooMany.queries.length,1);
+  const oversized=environment(t,[{...qqMail(),raw:'x'.repeat(1024*1024+1)}]);
+  assert.equal((await request(oversized.env)).status,422);
+  const compressed=environment(t,[{...qqMail(),raw:null,raw_blob:gzipSync('x'.repeat(1024*1024+1))}]);
+  assert.equal((await request(compressed.env)).status,422);
+});
+test('compressed HTML-only and numeric-cell messages use the shared extractor', async t=>{
+  for(const [body,expected] of [['Your code: QZRVKJTXNP','QZRVKJTXNP'],['验证码：0 4 8 2 1 6','048216']]){
+    const row=qqMail();row.raw=row.raw.replace('text/plain','text/html').replace('Your verification code is: 048216',`<p>${body}</p>`);
+    const {env}=environment(t,[{...row,raw:null,raw_blob:gzipSync(row.raw)}]);
+    assert.equal((await (await request(env)).json()).code,expected);
+  }
+});
+test('route surface has no raw mail, admin, send, list or token-in-query access', async t=>{
+  const {env,queries}=environment(t);
+  for(const path of ['/api/parsed_mails','/admin/mails','/api/send_mail','/tokens','/']){
+    assert.equal((await request(env,baseInput(),{path,method:'GET'})).status,404);
+  }
+  assert.equal((await request(env,baseInput(),{method:'GET'})).status,405);
+  assert.equal((await request(env,baseInput(),{method:'OPTIONS'})).status,405);
+  assert.equal((await request(env,baseInput(),{path:'/v1/code?token='+token,headers:{Authorization:''}})).status,401);
+  assert.equal((await request(env,baseInput(),{path:'/health',method:'GET'})).status,200);
+  assert.equal(queries.length,0);
+});
+test('unexpected errors expose neither token, SQL nor message content', async t=>{
+  const {env}=environment(t);env.DB.prepare=()=>{throw new Error('SECRET SQL '+token);};
+  const logs=[];t.mock.method(console,'error',(...args)=>logs.push(args));
+  const response=await request(env);assert.equal(response.status,500);
+  assert.deepEqual(await response.json(),{status:'internal_error'});
+  assert.deepEqual(logs,[['Code API request failed']]);
+});

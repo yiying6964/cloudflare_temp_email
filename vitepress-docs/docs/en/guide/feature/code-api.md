@@ -1,0 +1,65 @@
+# Account-scoped code API
+
+`POST https://codes.aisz.mom/v1/code` is served by the separate `aisz-code-api` Worker. It issues only SELECT queries against the existing D1 mail table, has no email handler or send channel, and does not update read status or deploy/replace `aisz-mail`.
+
+Each random 256-bit token authorizes exactly one original account and one internal receiving address. No site/admin password or shared-inbox JWT is needed. Only SHA-256 token hashes and scope policies are stored in the cloud. Initial tokens expire after 90 days and can be revoked/rotated individually.
+
+## Request
+
+Record `since` immediately before requesting a verification email. Use timezone-qualified ISO timestamps and keep the token in trusted backend configuration, never public browser JavaScript, URLs or logs.
+
+```bash
+curl 'https://codes.aisz.mom/v1/code' \
+  -H "Authorization: Bearer $CODE_API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data '{"account":"your-account@qq.com","sender":"noreply@example.com","subject":"verification","since":"2026-12-03T02:00:00Z"}'
+```
+
+Replace the example time with the current request time. Account must match the token; sender is an exact email address and subject is a substring. Optional `max_age_seconds` defaults to 600, accepts 30-1800; since cannot precede now by more than 30 minutes. The later cutoff applies. Mail age is not proof that a third-party code remains unused, unrevoked or valid.
+
+Optional `digits` strictly selects a length of 4-12; omitting it enables cue-based length detection. `format` accepts `auto` (default), `numeric`, `mixed`, or `letters`, using the same extractor as local scripts.
+
+```json
+{"status":"found","account":"your-account@qq.com","code":"A1b2C3","received_at":"2026-12-03 02:00:05"}
+```
+
+The example code is fictitious. Received time is UTC. No subjects, bodies, attachments, mail IDs or other accounts' candidates are returned.
+
+| HTTP | Status | Action |
+| --- | --- | --- |
+| 200 | found | Use code |
+| 200 | not_found | Retry after retry_after (5 seconds), with an overall timeout |
+| 400 / 415 | invalid_request / invalid_json / invalid_content_type | Correct JSON, filters and timestamp |
+| 401 | unauthorized | Invalid, expired or revoked token |
+| 403 | account_not_allowed | Use the token assigned to this account |
+| 409 | ambiguous | Narrow subject/time; do not guess |
+| 413 | request_too_large | JSON limit is 4 KB |
+| 422 | scan_limit | Narrow since |
+| 429 | rate_limited | Wait for Retry-After |
+| 500 / 503 | internal_error / unavailable | Stop rapid retries and check the service |
+
+## Boundaries
+
+The API requires QQ forwarding-envelope markers or a Gmail source/destination forwarding pair. To/Cc/Delivered-To-only attribution accepted for UI classification is insufficient here. Unknown or conflicting sources never supply codes. Headers are not cryptographic proof of source-account identity; do not use this classification to authorize payments or authenticate the original account. Tokens strictly constrain the declared account/receiving address and cannot invoke the mail application's admin, raw-mail, list or send APIs.
+
+Each query checks at most 50 recent messages and 1 MiB total raw/decompressed text. Excess returns scan_limit, never partial results. Time-indexed queries avoid scanning full history. Limits are 30 requests/minute/token and 60/minute/IP using Cloudflare's location-scoped, approximate counters, not an exact global billing limit. Poll only while waiting, about every 5 seconds for up to 2 minutes. Cloudflare account and D1 quotas are still shared with inbound mail.
+
+No cross-origin browser API, response caching, token/body logging, scheduled task, auto-update, new database table or database migration is enabled.
+
+## Local access and operations
+
+Tokens are DPAPI-encrypted for the current Windows user in sibling `.private/code-api-tokens.clixml`. The display command below reveals the token locally; do not paste its output into chats or logs.
+
+```powershell
+.\deploy\show-code-api-access.ps1 -Account 'your-account@qq.com'
+$since = [DateTimeOffset]::Now.ToString('o') # Before requesting a code
+.\deploy\call-code-api.ps1 -Account 'your-account@qq.com' -Sender 'noreply@example.com' -Subject 'verification' -Since $since
+```
+
+Issue/add using `deploy/prepare-code-api-secrets.ps1 -Accounts 'your-account@qq.com'`. Existing active tokens are reused unless `-Rotate` is specified. Revoke one with `-RevokeId twelveHexId`. The helper updates the encrypted local file and GitHub CODE_API_POLICIES Secret; manually dispatch `Deploy Aisz Code API` to apply issuance, revocation or rotation in production:
+
+```powershell
+gh workflow run code_api_deploy.yaml --repo yiying6964/cloudflare_temp_email --ref main
+```
+
+Expiry is checked on every request. Tests: `node --test scripts/read-verification-code.test.mjs scripts/code-api.test.mjs`, Worker lint and Wrangler dry-run using the isolated configuration.
