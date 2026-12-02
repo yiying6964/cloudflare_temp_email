@@ -40,5 +40,4 @@ jobs:
           node scripts/code-api-deploy.mjs "$SECRET_FILE"
           pnpm --dir worker exec wrangler deploy --config ../deploy/aisz-code-api.wrangler.toml --minify --secrets-file "$SECRET_FILE"
       - name: Check unauthenticated requests are rejected
-        run: |
-          node --input-type=module -e "import assert from 'node:assert/strict'; const r=await fetch('https://codes.aisz.mom/health'); assert.equal(r.status,401); assert.equal(r.headers.get('cache-control'),'no-store'); console.log('Unauthorized access rejected');"
+        run: node scripts/code-api-health.mjs

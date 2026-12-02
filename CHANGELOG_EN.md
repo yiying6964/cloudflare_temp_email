@@ -8,6 +8,7 @@
 
 ## v1.15.0(main)
 
+- fix: |Scoped code API| Allow bounded DNS/TLS propagation after first deployment while failing immediately on authentication-check regressions.
 - feat: |Scoped code API| Add a separately deployed read-only Worker with source-account-scoped hashed tokens, expiry and rate limits; share extraction rules and return recent codes only without changing inbound mail, stored messages or forwarding rules.
 
 - fix: |Code reader| Cover QQ-observed digit cells, ten uppercase letters and additional security-code cues. Infer 4-12 characters only with a cue, retain strict explicit lengths, six-digit fallback and account isolation, and regress using synthetic replacements for codes and identities.
