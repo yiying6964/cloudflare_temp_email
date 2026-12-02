@@ -8,6 +8,8 @@
 
 ## v1.15.0(main)
 
+- feat: |Code reader| Support cue-adjacent mixed alphanumeric codes and inert HTML text extraction, preserving numeric codes, case and leading zeroes; add auto/numeric/mixed modes while retaining account filters and ambiguity protection.
+
 - fix: |Unified inbox| Infer source accounts without registration from QQ, forwarding and original-recipient headers; keep missing/ambiguous sources Unknown. Replace the empty registration form with optional labels in mail details, suppress duplicate addresses, and preserve messages and forwarding configuration.
 
 - fix: |Private inbound deployment| Validate schema before stamping its version, deploy encrypted Worker secrets, install locked dependencies and verify authentication/mailbox queries after deployment.

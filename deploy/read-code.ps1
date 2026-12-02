@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory=$true)][string]$Since,
     [ValidatePattern('^[a-z0-9][a-z0-9-]{0,63}$')][string]$Mailbox = 'inbox',
     [ValidateRange(4,8)][int]$Digits = 6,
-    [string]$Account
+    [string]$Account,
+    [ValidateSet('auto','numeric','mixed')][string]$Format = 'auto'
 )
 $ErrorActionPreference = 'Stop'
 $privateDir = Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) '.private'
@@ -20,7 +21,7 @@ try {
     $address = [Net.NetworkCredential]::new('', $mail.address).Password
     $accountArgs = @()
     if ($Account) { $accountArgs = @('--account', $Account) }
-    node (Join-Path $PSScriptRoot '../scripts/read-verification-code.mjs') --address $address --sender $Sender --subject $Subject --since $Since --digits $Digits @accountArgs
+    node (Join-Path $PSScriptRoot '../scripts/read-verification-code.mjs') --address $address --sender $Sender --subject $Subject --since $Since --digits $Digits --format $Format.ToLowerInvariant() @accountArgs
     $result = $LASTEXITCODE
 } finally {
     $env:MAIL_ADDRESS_JWT = $oldJwt

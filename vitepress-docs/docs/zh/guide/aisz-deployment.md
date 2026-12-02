@@ -62,7 +62,9 @@ Windows 凭据以当前用户 DPAPI 加密保存在仓库旁的 `.private` 目�
 需要网页登录时，本机运行 `deploy/show-access.ps1` 查看密码；不要把输出粘贴到聊天或日志。
 运行 `deploy/read-code.ps1 -Sender 'noreply@example.com' -Subject 'verification' -Since '2026-11-30T08:00:00Z'` 查询本次请求后的验证码。
 默认查询 inbox@in.aisz.mom。接口返回 `found`、`not_found`、`ambiguous` 或 `scan_limit`；找不到时不会猜测。
-脚本只处理纯文本正文与主题中的 4 至 8 位数字（默认 6 位），不提供所有服务的通用解析保证，不验证发件人身份，也不自动登录。
+默认 `-Format auto` 同时支持纯数字和紧邻中英文验证码提示的字母数字混合码，保留大小写与前导零；多个不同候选仍返回 ambiguous。优先读取纯文本，只有 HTML 正文时进行不执行脚本、不加载图片和链接的文本提取。普通单词、无提示的混合订单号、URL 和邮件地址不作为混合码。
+`-Digits` 表示目标长度（默认 6，范围 4 至 8），混合码按字符数计算。`-Format numeric` 限定纯数字，`-Format mixed` 限定同时含字母和数字；Node CLI 对应 `--format`，模块调用对应 `format`。原命令无需改动，账号、发件人、主题、时间筛选保持有效。不支持纯字母或分组带空格/连字符的验证码，不提供所有服务的通用解析保证，不验证发件人身份，也不自动登录。
+此功能在调用端脚本中实现，不需要重新部署 Worker，也不修改邮件和转发配置。
 仅在等待验证码期间每隔 3 至 10 秒调用，并设置总超时；不要持续高频轮询。
 使用其他机器时设置 MAIL_API_BASE、MAIL_ADDRESS_JWT、MAIL_SITE_PASSWORD 后运行 `scripts/read-verification-code.mjs`。
 测试命令：`node --test scripts/read-verification-code.test.mjs`。

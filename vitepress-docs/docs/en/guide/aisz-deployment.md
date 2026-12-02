@@ -70,7 +70,8 @@ Windows credentials are protected by current-user DPAPI in the sibling `.private
 Run `deploy/show-access.ps1` locally to view sign-in credentials; do not paste the output into chats or logs.
 Run `deploy/read-code.ps1 -Sender 'noreply@example.com' -Subject 'verification' -Since '2026-11-30T08:00:00Z'`.
 It reads inbox@in.aisz.mom by default and returns found, not_found, ambiguous, or scan_limit without guessing.
-Only 4-8 digit numeric codes (default 6) in plain text and subjects are supported. This is not a universal parser,
-does not authenticate the sender, and never follows login links. Poll only while waiting, at 3-10 second intervals with a timeout.
+Default `-Format auto` supports numeric and cue-adjacent mixed letter/digit codes with case and leading zeroes preserved. Different candidates still return ambiguous. Plaintext is preferred; HTML-only bodies use inert text extraction without script execution, image loading or link navigation. Ordinary words, unlabelled mixed identifiers, URLs and email addresses are not mixed-code evidence.
+`-Digits` sets the character length (default 6, range 4-8). Use `-Format numeric` for numeric-only or `-Format mixed` for codes containing both letters and digits. Node CLI uses `--format`; module callers use `format`. Existing commands and account/sender/subject/time filters remain valid. Alphabetic-only and space/hyphen-grouped codes are unsupported. This is not universal parsing or sender authentication and does not log in automatically.
+Only caller-side scripts change; no Worker deployment or mail/forwarding configuration change is needed. Poll only while waiting, at 3-10 second intervals with a timeout.
 On another machine, set MAIL_API_BASE, MAIL_ADDRESS_JWT and MAIL_SITE_PASSWORD, then run scripts/read-verification-code.mjs.
 Tests: `node --test scripts/read-verification-code.test.mjs`.
