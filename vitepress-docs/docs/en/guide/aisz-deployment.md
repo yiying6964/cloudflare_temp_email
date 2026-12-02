@@ -26,7 +26,7 @@ Database fixtures are not proof of successful SMTP delivery.
 - Scheduled cleanup, mailbox expiry and public registration remain disabled. Unknown receiving addresses are rejected.
 - Failed writes or missing mail IDs explicitly reject inbound mail and stop subsequent forwarding/notifications instead of silently accepting unsaved messages. This does not promise automatic retries.
 - `deploy/prepare-secrets.ps1` uploads existing local credentials. PASSWORDS and ADMIN_PASSWORDS must be JSON array strings inside the runtime secret bundle. Do not regenerate credentials to fix display issues.
-- Run `node --test scripts/aisz-deploy.test.mjs scripts/read-verification-code.test.mjs e2e/unit/tests/receive-storage.test.mjs`, Worker lint and the frontend build.
+- Run `node --test scripts/aisz-deploy.test.mjs scripts/read-verification-code.test.mjs scripts/receive-email-entry.test.mjs e2e/unit/tests/receive-storage.test.mjs`, Worker lint and the frontend build. Entry tests exercise the real receive/storage functions with external services isolated.
 - `scripts/aisz-health.mjs` reads MAIL_RUNTIME_SECRETS from the environment and outputs only schema/count/status evidence, never credentials or message contents.
 - This audit's database snapshot is in sibling `.private/mail-audit-20261202/part-*.dpapi`. Decrypt each part using the current Windows user's DPAPI and concatenate in filename order to recover schema/data JSON. This is a local backup, not off-site disaster recovery. No scheduled backup is enabled.
 - D1 mail storage is not unlimited attachment archiving. Large messages can hit row-size limits; complete large-attachment archiving needs a separately reviewed object-storage design, not silently stripping attachments.

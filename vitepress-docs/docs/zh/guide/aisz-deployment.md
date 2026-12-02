@@ -21,7 +21,7 @@
 - 定时清理、邮箱到期及公开注册保持关闭。收到未知地址的邮件会拒收。
 - 数据库写入失败或未返回有效邮件 ID 时，收件入口明确拒收并停止转发、通知等后续操作，避免静默接受未保存邮件；这不是自动重试承诺。
 - 使用 `deploy/prepare-secrets.ps1` 上传本机已有凭据，Secret 中 PASSWORDS 和 ADMIN_PASSWORDS 是 JSON 数组字符串。不要重新生成凭据来修复显示问题。
-- 测试命令：`node --test scripts/aisz-deploy.test.mjs scripts/read-verification-code.test.mjs e2e/unit/tests/receive-storage.test.mjs`，另运行 Worker lint 和前端构建。
+- 测试命令：`node --test scripts/aisz-deploy.test.mjs scripts/read-verification-code.test.mjs scripts/receive-email-entry.test.mjs e2e/unit/tests/receive-storage.test.mjs`，另运行 Worker lint 和前端构建。入口测试使用真实收件处理函数和写库函数，仅隔离外部服务。
 - `scripts/aisz-health.mjs` 从环境变量 MAIL_RUNTIME_SECRETS 读取凭据，仅输出版本、数量和检查状态，不输出邮件内容或密钥。
 - 本次检查的数据库快照保存在仓库旁 `.private/mail-audit-20261202/part-*.dpapi`。每段采用当前 Windows 用户 DPAPI 加密；按文件名顺序解密并拼接得到含 schema/data 的 JSON。它是本机备份，不是异地灾备；没有启用定时备份。
 - 目前使用 D1 存放邮件，不是无限附件归档。大邮件可能触及数据库单行大小限制；需要完整的大附件归档时应另行设计对象存储，不要直接开启删除附件选项。

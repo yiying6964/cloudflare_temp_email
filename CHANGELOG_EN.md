@@ -9,7 +9,7 @@
 ## v1.15.0(main)
 
 - fix: |Private inbound deployment| Validate schema before stamping its version, deploy encrypted Worker secrets, install locked dependencies and verify authentication/mailbox queries after deployment.
-- fix: |Inbound mail| Reject failed storage or missing mail IDs and stop further processing instead of silently accepting unsaved messages.
+- fix: |Inbound mail| Reject failed storage or missing mail IDs and stop further processing instead of silently accepting unsaved messages; cover success, failed writes and exceptions through the real email entry.
 
 - feat: |Vault| Deploy operator-approved, expiring login email changes while preserving vault ciphertext, with atomic-update tests and accurate no-email delivery instructions.
 

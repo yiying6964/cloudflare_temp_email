@@ -35,7 +35,7 @@ jobs:
           set -euo pipefail
           pnpm --dir frontend install --frozen-lockfile
           pnpm --dir worker install --frozen-lockfile
-          node --test scripts/aisz-deploy.test.mjs scripts/read-verification-code.test.mjs e2e/unit/tests/receive-storage.test.mjs
+          node --test scripts/aisz-deploy.test.mjs scripts/read-verification-code.test.mjs scripts/receive-email-entry.test.mjs e2e/unit/tests/receive-storage.test.mjs
           pnpm --dir worker lint
           pnpm --dir frontend build:pages
           cp deploy/aisz.wrangler.toml worker/wrangler.toml
