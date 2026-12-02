@@ -30,31 +30,46 @@ function mailText(mail) {
 function extractCodes(content, digits, format) {
   // Links and email addresses are not code evidence. Never execute mail HTML.
   const text = content.replace(/https?:\/\/\S+|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, ' ');
-  const token = `[A-Za-z0-9]{${digits}}`;
   const codes = new Set();
-  if (format !== 'mixed') {
-    for (const code of text.match(new RegExp(`(?<![A-Za-z0-9_])[0-9]{${digits}}(?![A-Za-z0-9_])`, 'g')) || []) codes.add(code);
+  if (format === 'auto' || format === 'numeric') {
+    // Retain the original six-digit fallback when no explicit length is given.
+    for (const code of text.match(new RegExp(`(?<![A-Za-z0-9_])[0-9]{${digits ?? 6}}(?![A-Za-z0-9_])`, 'g')) || []) codes.add(code);
   }
-  if (format !== 'numeric') {
-    const cue = '(?:\\b(?:verification|security|authentication|login|sign[- ]?in|one[- ]?time)\\s+(?:code|password)\\b|\\byour\\s+code\\b|^code\\b|\\u9a8c\\u8bc1\\u7801|\\u6821\\u9a8c\\u7801|\\u52a8\\u6001\\u7801|\\u5b89\\u5168\\u7801)';
-    const separator = '[\\s:：=，,。.!！*`"\u201c\u201d\u2018\u2019-]{0,16}';
-    const prefix = new RegExp(`${cue}${separator}(?:(?:is\\b|\\u4e3a|\\u662f)${separator})?(${token})(?![A-Za-z0-9_])`, 'gim');
-    const suffix = new RegExp(`(?<![A-Za-z0-9_])(${token})${separator}(?:is\\s+your\\s+(?:verification|security|login)\\s+code\\b)`, 'gi');
-    for (const pattern of [prefix, suffix]) {
-      for (const match of text.matchAll(pattern)) {
-        if (/[A-Za-z]/.test(match[1]) && /[0-9]/.test(match[1])) codes.add(match[1]);
-      }
+  const cue = '(?:\\b(?:verification|security|authentication|login|sign[- ]?in|one[- ]?time|2fa)\\s+(?:code|password)\\b|\\byour\\s+code\\b|^code\\b|\\bOTP\\b|\\u9a8c\\u8bc1(?:\\u4ee3)?\\u7801|\\u6821\\u9a8c\\u7801|\\u52a8\\u6001\\u7801|\\u5b89\\u5168(?:\\u4ee3)?\\u7801|\\u4e00\\u6b21\\u6027\\u4ee3\\u7801)';
+  const separator = '[\\s:\\uFF1A=\\uFF0C,\\u3002.!\\uFF01*`"\'\\u201c\\u201d\\u2018\\u2019-]{0,24}';
+  const bridge = '(?:(?:is\\b|\\u4e3a|\\u662f|\\u5b8c\\u6210\\u9a8c\\u8bc1|\\u4ee5\\u5b8c\\u6210\\u90ae\\u7bb1\\u6ce8\\u518c)|of[ \\t]+[A-Za-z][A-Za-z0-9 ._-]{0,39}(?=[:\\uFF1A]))?';
+  const compact = '[A-Za-z0-9]{4,12}(?![A-Za-z0-9_-])';
+  // Digit cells can become spaces/newlines in text. Never join unrelated numbers
+  // or take the first six digits of a longer sequence.
+  const spaced = '[0-9](?:\\s+[0-9]){3,11}(?![A-Za-z0-9_]|\\s+[0-9](?![0-9]))';
+  // Look ahead at the token so a heading cannot consume a second cue in the body.
+  const prefix = new RegExp(`${cue}${separator}${bridge}${separator}(?=(${spaced}|${compact}))`, 'gim');
+  const suffix = new RegExp(`(?<![A-Za-z0-9_-])(${compact})${separator}is\\s+your\\s+(?:verification|security|login)\\s+code\\b`, 'gi');
+  for (const pattern of [prefix, suffix]) {
+    for (const match of text.matchAll(pattern)) {
+      const code = match[1].replace(/\s/g, '');
+      if (digits !== undefined && code.length !== digits) continue;
+      const numeric = /^[0-9]+$/.test(code);
+      const letters = /^[A-Za-z]+$/.test(code);
+      if (format === 'numeric' && !numeric) continue;
+      if (format === 'mixed' && (numeric || letters)) continue;
+      if (format === 'letters' && !letters) continue;
+      // The observed registrar template uses ten uppercase letters. Other
+      // alphabetic formats require explicit opt-in, not guessing ordinary words.
+      if (format === 'auto' && letters && !/^[A-Z]{10}$/.test(code)) continue;
+      codes.add(code);
     }
   }
   return [...codes];
 }
 
-export function selectCode(messages, { address, sender, subject, since, digits = 6, account, format = 'auto' }) {
+export function selectCode(messages, { address, sender, subject, since, digits, account, format = 'auto' }) {
   const cutoff = Date.parse(since);
   if (!address || !sender || !subject || !Number.isFinite(cutoff)
-      || !/(Z|[+-]\d\d:\d\d)$/.test(since) || !Number.isInteger(digits)
-      || digits < 4 || digits > 8 || !['auto', 'numeric', 'mixed'].includes(format)) {
-    throw new Error('Require address, exact sender, subject, timezone-qualified since, length 4-8, and format auto/numeric/mixed');
+      || !/(Z|[+-]\d\d:\d\d)$/.test(since)
+      || (digits !== undefined && (!Number.isInteger(digits) || digits < 4 || digits > 12))
+      || !['auto', 'numeric', 'mixed', 'letters'].includes(format)) {
+    throw new Error('Require address, exact sender, subject, timezone-qualified since, optional length 4-12, and format auto/numeric/mixed/letters');
   }
   const seen = new Set();
   const candidates = [];
@@ -111,9 +126,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       address: { type: 'string' }, sender: { type: 'string' },
       account: { type: 'string' },
       format: { type: 'string', default: 'auto' },
-      subject: { type: 'string' }, since: { type: 'string' }, digits: { type: 'string', default: '6' },
+      subject: { type: 'string' }, since: { type: 'string' }, digits: { type: 'string' },
     } });
-    const result = await readCode({ ...values, digits: Number(values.digits) });
+    const result = await readCode({ ...values, digits: values.digits === undefined ? undefined : Number(values.digits) });
     console.log(JSON.stringify(result));
     if (result.status !== 'found') process.exitCode = 2;
   } catch (error) {

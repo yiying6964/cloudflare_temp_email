@@ -8,6 +8,8 @@
 
 ## v1.15.0(main)
 
+- fix: |Code reader| Cover QQ-observed digit cells, ten uppercase letters and additional security-code cues. Infer 4-12 characters only with a cue, retain strict explicit lengths, six-digit fallback and account isolation, and regress using synthetic replacements for codes and identities.
+
 - feat: |Code reader| Support cue-adjacent mixed alphanumeric codes and inert HTML text extraction, preserving numeric codes, case and leading zeroes; add auto/numeric/mixed modes while retaining account filters and ambiguity protection.
 
 - fix: |Unified inbox| Infer source accounts without registration from QQ, forwarding and original-recipient headers; keep missing/ambiguous sources Unknown. Replace the empty registration form with optional labels in mail details, suppress duplicate addresses, and preserve messages and forwarding configuration.
