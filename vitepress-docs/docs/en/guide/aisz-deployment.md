@@ -38,6 +38,15 @@ Each deployment closes registration by default; open it briefly for owner provis
 
 ## Local credentials and code reader
 
+Vault login email changes use time-limited operator approval without outbound mail.
+The separate Worker's `EMAIL_CHANGE_GRANT` secret scopes the user, old/new emails,
+current security stamp, expiry and one-time code hash. The client rewraps the user key
+using the existing master password; the backend atomically updates authentication
+and email without modifying vault ciphertext. Deployment patches the UI delivery
+instruction. Remove approval after use and verify new-email login, existing item
+decryption and counts. Registration stays closed. See the vault source's
+`docs/aisz-deployment.md` for the operator procedure.
+
 Windows credentials are protected by current-user DPAPI in the sibling `.private` directory. Never commit it.
 Run `deploy/show-access.ps1` locally to view sign-in credentials; do not paste the output into chats or logs.
 Run `deploy/read-code.ps1 -Sender 'noreply@example.com' -Subject 'verification' -Since '2026-11-30T08:00:00Z'`.

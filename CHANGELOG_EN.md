@@ -8,6 +8,8 @@
 
 ## v1.15.0(main)
 
+- feat: |Vault| Deploy operator-approved, expiring login email changes while preserving vault ciphertext, with atomic-update tests and accurate no-email delivery instructions.
+
 - feat: |Unified entry| Add a standalone static hub linking mail administration and the vault, without credential sharing or data access; deploy manually only.
 
 - chore: |Deployment| Add a separate manual vault deployment with pinned source and frontend; leave the mail service and automatic update settings unchanged.

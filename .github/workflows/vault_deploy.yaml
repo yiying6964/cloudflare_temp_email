@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           repository: yiying6964/warden-worker
-          ref: 71ad272a957f1e1928d705bb47044c3c7f396313
+          ref: 6e762aece6e3432d62f98b2e48e4a3b6ad69c20f
           persist-credentials: false
 
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
@@ -37,6 +37,7 @@ jobs:
         run: |
           cargo fmt -- --check
           cargo test --locked --lib
+          node --test scripts/email-change.test.mjs
 
       - name: Build Worker
         run: |
@@ -53,6 +54,7 @@ jobs:
           find public/web-vault -type f -name '*.map' -delete
           mkdir -p public/web-vault/css
           cp public/css/vaultwarden.css public/web-vault/css/
+          node scripts/patch-email-change-copy.mjs
 
       - name: Configure isolated vault database
         env:

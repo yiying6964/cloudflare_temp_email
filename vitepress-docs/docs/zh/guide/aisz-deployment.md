@@ -35,6 +35,12 @@ QQ 优先匹配信封发件地址中的数字账号，并核对目标和 X-QQ-AU
 
 ## 本机凭据与验证码
 
+密码库更改登录邮箱使用管理员限时授权，不启用发件服务。独立 Worker 的
+`EMAIL_CHANGE_GRANT` Secret 限定用户、旧/新邮箱、当前安全戳、有效期和一次性授权码哈希。
+网页使用现有主密码重新封装密码库密钥，后端原子更新邮箱及认证信息，不改动条目密文。
+部署会修正界面提示，明确授权码由管理员提供而非邮件发送。完成后删除授权，验证新邮箱登录、
+原有条目解密和条目数量；注册继续关闭。详细操作见密码库源码 `docs/aisz-deployment.md`。
+
 Windows 凭据以当前用户 DPAPI 加密保存在仓库旁的 `.private` 目录。勿提交此目录。
 需要网页登录时，本机运行 `deploy/show-access.ps1` 查看密码；不要把输出粘贴到聊天或日志。
 运行 `deploy/read-code.ps1 -Sender 'noreply@example.com' -Subject 'verification' -Since '2026-11-30T08:00:00Z'` 查询本次请求后的验证码。
