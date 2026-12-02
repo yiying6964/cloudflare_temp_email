@@ -13,6 +13,7 @@ import { forwardEmail } from "./forward";
 import { EmailRuleSettings } from "../models";
 import { CONSTANTS } from "../constants";
 import { deleteRawMail, storeRawMail } from "./storage";
+import { persistIncomingMail } from "./receive_storage";
 
 
 async function receiveEmail(
@@ -70,19 +71,11 @@ async function receiveEmail(
 
     const message_id = message.headers.get("Message-ID");
     // save email
-    const storedMailId = await storeRawMail(
+    const storedMailId = await persistIncomingMail(message, () => storeRawMail(
         env, message.from, toAddress, message_id, parsedEmailContext.rawEmail
-    ).then(({ success, meta }) => {
-        if (!success) {
-            message.setReject(`Failed save message to ${toAddress}`);
-            console.error(`Failed save message from ${message.from} to ${toAddress}`);
-        }
-        return success ? meta.last_row_id : undefined;
-    }).catch((error) => {
-        console.error("save email error", error);
-        return undefined;
-    });
-    if (storedMailId) onStored?.();
+    ));
+    if (!storedMailId) return;
+    onStored?.();
 
     // forward email
     const { deleteOriginal: deleteAfterForward } = allowForward

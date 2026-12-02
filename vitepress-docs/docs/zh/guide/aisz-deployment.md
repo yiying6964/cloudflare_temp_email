@@ -2,14 +2,30 @@
 
 本分支仅通过 GitHub Actions 的 Deploy Backend 手动部署 main，不启用 Upstream Sync。
 网页和 API 使用 mail.aisz.mom，收件地址使用 in.aisz.mom。
-配置通过 BACKEND_TOML Secret 提供；凭据不得提交到仓库，禁止开启 DEBUG_MODE。
+非敏感配置使用仓库内的 `deploy/aisz.wrangler.toml`。`MAIL_RUNTIME_SECRETS` GitHub Secret
+保存 JWT_SECRET、PASSWORDS 和 ADMIN_PASSWORDS；部署时以 Worker 加密 Secret 绑定上传，
+不再使用 BACKEND_TOML，也不提供输出凭据的调试模式。迁移存储方式不轮换密码或 JWT。
 
-部署前备份 D1。首次部署执行 db/schema.sql 的幂等建表语句；已有旧版本数据库须按上游迁移文档处理。
+部署前备份 D1。首次部署创建空库表结构；部署脚本核对全部表和索引定义后，才补写缺失的
+`db_version` 标记。结构不完整或已有版本不一致时停止部署，不能用改版本号代替迁移。
+已有旧版本数据库须按上游迁移文档处理。依赖按锁文件安装，部署后自动检查权限和收件查询。
 禁用发信通道、OAuth、公开注册、访客创建邮箱、自动回复、AI 和定时清理。
 管理员创建固定收件地址，源邮箱保留原件。邮件 API 使用地址 JWT 和站点密码，不共享管理员凭据。
 
 通过 /api/parsed_mails 获取正文，在调用端按账号、服务和本次验证码请求时间筛选。
 须分别验证未授权拒绝、邮箱隔离、真实转发和重复/过期验证码，不能将数据库测试数据视为真实投递测试。
+
+## 运维检查
+
+- 数据库容量面板设置为 `free` 仅控制容量显示，不修改 CF 账单或套餐。
+- 定时清理、邮箱到期及公开注册保持关闭。收到未知地址的邮件会拒收。
+- 数据库写入失败或未返回有效邮件 ID 时，收件入口明确拒收并停止转发、通知等后续操作，避免静默接受未保存邮件；这不是自动重试承诺。
+- 使用 `deploy/prepare-secrets.ps1` 上传本机已有凭据，Secret 中 PASSWORDS 和 ADMIN_PASSWORDS 是 JSON 数组字符串。不要重新生成凭据来修复显示问题。
+- 测试命令：`node --test scripts/aisz-deploy.test.mjs scripts/read-verification-code.test.mjs e2e/unit/tests/receive-storage.test.mjs`，另运行 Worker lint 和前端构建。
+- `scripts/aisz-health.mjs` 从环境变量 MAIL_RUNTIME_SECRETS 读取凭据，仅输出版本、数量和检查状态，不输出邮件内容或密钥。
+- 本次检查的数据库快照保存在仓库旁 `.private/mail-audit-20261202/part-*.dpapi`。每段采用当前 Windows 用户 DPAPI 加密；按文件名顺序解密并拼接得到含 schema/data 的 JSON。它是本机备份，不是异地灾备；没有启用定时备份。
+- 目前使用 D1 存放邮件，不是无限附件归档。大邮件可能触及数据库单行大小限制；需要完整的大附件归档时应另行设计对象存储，不要直接开启删除附件选项。
+- Gmail 垃圾邮件不保证转发；多收件人、密送和多次转发可能使来源分类显示未知。备注标注不是身份认证。
 
 ## 转发账号与统一收件箱
 

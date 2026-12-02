@@ -2,10 +2,16 @@
 
 This fork deploys main only through manual dispatch of Deploy Backend. Do not enable Upstream Sync.
 The web UI and API use mail.aisz.mom; inbound addresses use in.aisz.mom.
-Configuration is supplied through BACKEND_TOML. Never commit credentials or enable DEBUG_MODE.
+Non-sensitive configuration comes from `deploy/aisz.wrangler.toml`. The GitHub Secret
+`MAIL_RUNTIME_SECRETS` supplies JWT_SECRET, PASSWORDS and ADMIN_PASSWORDS as encrypted
+Worker secret bindings during deployment. BACKEND_TOML and credential-printing debug
+mode are no longer used. Moving bindings does not rotate passwords or JWT credentials.
 
-Back up D1 before deployment. Initial deployment runs the idempotent db/schema.sql creation statements;
-older existing schemas require the documented upstream migrations.
+Back up D1 before deployment. Empty databases are initialized from db/schema.sql.
+The deploy script checks every required table/index definition before writing a missing
+db_version stamp. Structural mismatches or a different existing version stop deployment;
+never replace a migration with a version edit. Install locked dependencies and run
+post-deploy authentication/mailbox checks. Older schemas require reviewed migrations.
 Sending bindings, OAuth, public registration, visitor mailbox creation, auto-reply, AI, and scheduled cleanup are disabled.
 An administrator creates fixed inbound addresses. Keep originals in source mailboxes.
 Mail API clients use address JWTs and the site password, never administrator credentials.
@@ -13,6 +19,18 @@ Mail API clients use address JWTs and the site password, never administrator cre
 Read bodies through /api/parsed_mails and filter by account, service, and the current verification request timestamp.
 Test unauthorized access, mailbox isolation, real forwarding, and duplicate/stale codes separately.
 Database fixtures are not proof of successful SMTP delivery.
+
+## Operations checks
+
+- The database panel's `free` selection only controls capacity display, not billing.
+- Scheduled cleanup, mailbox expiry and public registration remain disabled. Unknown receiving addresses are rejected.
+- Failed writes or missing mail IDs explicitly reject inbound mail and stop subsequent forwarding/notifications instead of silently accepting unsaved messages. This does not promise automatic retries.
+- `deploy/prepare-secrets.ps1` uploads existing local credentials. PASSWORDS and ADMIN_PASSWORDS must be JSON array strings inside the runtime secret bundle. Do not regenerate credentials to fix display issues.
+- Run `node --test scripts/aisz-deploy.test.mjs scripts/read-verification-code.test.mjs e2e/unit/tests/receive-storage.test.mjs`, Worker lint and the frontend build.
+- `scripts/aisz-health.mjs` reads MAIL_RUNTIME_SECRETS from the environment and outputs only schema/count/status evidence, never credentials or message contents.
+- This audit's database snapshot is in sibling `.private/mail-audit-20261202/part-*.dpapi`. Decrypt each part using the current Windows user's DPAPI and concatenate in filename order to recover schema/data JSON. This is a local backup, not off-site disaster recovery. No scheduled backup is enabled.
+- D1 mail storage is not unlimited attachment archiving. Large messages can hit row-size limits; complete large-attachment archiving needs a separately reviewed object-storage design, not silently stripping attachments.
+- Gmail spam is not guaranteed to forward. Multiple recipients, BCC and repeated forwarding can make source classification unknown; account labels are not authentication.
 
 ## Forwarding accounts and unified inbox
 

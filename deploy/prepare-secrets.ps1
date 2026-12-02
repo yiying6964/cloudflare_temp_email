@@ -19,17 +19,14 @@ if (!(Test-Path -LiteralPath $credentialPath)) {
     $credentials | Export-Clixml -LiteralPath $credentialPath
 }
 $credentials = Import-Clixml -LiteralPath $credentialPath
-$config = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'aisz.wrangler.toml') -Raw
-foreach ($name in @('JWT_SECRET', 'SITE_PASSWORD', 'ADMIN_PASSWORD')) {
-    $plain = [Net.NetworkCredential]::new('', $credentials[$name]).Password
-    $config = $config.Replace("__$($name)__", $plain)
+$runtime = @{
+    JWT_SECRET = [Net.NetworkCredential]::new('', $credentials.JWT_SECRET).Password
+    PASSWORDS = ConvertTo-Json -Compress -InputObject @([Net.NetworkCredential]::new('', $credentials.SITE_PASSWORD).Password)
+    ADMIN_PASSWORDS = ConvertTo-Json -Compress -InputObject @([Net.NetworkCredential]::new('', $credentials.ADMIN_PASSWORD).Password)
 }
-$config | gh secret set BACKEND_TOML --repo $repo
-if ($LASTEXITCODE -ne 0) { throw 'Saving BACKEND_TOML failed' }
+$runtime | ConvertTo-Json -Compress | gh secret set MAIL_RUNTIME_SECRETS --repo $repo
+if ($LASTEXITCODE -ne 0) { throw 'Saving MAIL_RUNTIME_SECRETS failed' }
 '2d36c898774f7478116a8393a85d9270' | gh secret set CLOUDFLARE_ACCOUNT_ID --repo $repo
 if ($LASTEXITCODE -ne 0) { throw 'Saving account ID failed' }
-'true' | gh secret set USE_WORKER_ASSETS --repo $repo
-if ($LASTEXITCODE -ne 0) { throw 'Saving assets setting failed' }
-$config = $null
-$plain = $null
+$runtime = $null
 Write-Output 'Deployment configuration saved. Local credentials are DPAPI-protected.'
