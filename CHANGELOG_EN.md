@@ -8,6 +8,8 @@
 
 ## v1.15.0(main)
 
+- fix: |Unified inbox| Infer source accounts without registration from QQ, forwarding and original-recipient headers; keep missing/ambiguous sources Unknown. Replace the empty registration form with optional labels in mail details, suppress duplicate addresses, and preserve messages and forwarding configuration.
+
 - fix: |Private inbound deployment| Validate schema before stamping its version, deploy encrypted Worker secrets, install locked dependencies and verify authentication/mailbox queries after deployment.
 - fix: |Inbound mail| Reject failed storage or missing mail IDs and stop further processing instead of silently accepting unsaved messages; cover success, failed writes and exceptions through the real email entry.
 

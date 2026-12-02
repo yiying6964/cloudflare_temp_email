@@ -30,12 +30,13 @@
 ## 转发账号与统一收件箱
 
 多个原邮箱统一转发到 `inbox@in.aisz.mom`，保留原邮件，不需要每个账号一个接收地址。
-管理员邮件页的“管理转发账号备注”登记统一接收地址、原邮箱和备注；多个账号可使用相同接收地址。当前页筛选支持搜索账号和备注，不是跨页搜索。
-`GET /admin/forwarding_accounts` 返回登记项；`POST /admin/forwarding_accounts` 接收 `{address, source, label}`，管理员只能为已存在的接收地址保存。配置保存在 D1 settings，无需迁移，账号资料不写入公开源码。
+来源账号自动识别，不需要再次登记；原邮箱的转发仍须在 QQ、Gmail 等服务商处启用。后台不再展示空白登记表。打开已识别邮件的详情，点击“修改备注”即可选填昵称；留空仅显示邮箱，备注与邮箱相同时也只显示一次。当前页筛选支持搜索账号和备注，不是跨页搜索。
+`GET /admin/forwarding_accounts` 返回已有备注项；`POST /admin/forwarding_accounts` 接收 `{address, source, label}`，label 可省略或为空字符串，清空备注不会关闭转发或影响识别。管理员只能为已存在的接收地址保存。备注保存在 D1 settings，无需迁移；已有配置保留，账号资料不写入公开源码。未识别邮件只显示“未知”，不提供手动指定来源来覆盖证据的入口。
 管理邮件接口和 `/api/parsed_mails`、`/api/parsed_mail/:id` 返回 `account_label`、`forwarding_account`、`account_status`、`account_method`。状态为 identified、unknown 或 ambiguous；后两种显示“未知”，账号字段为 null。邮箱 JWT 仍限制接收邮箱访问，但共用同一接收邮箱的原账号不构成独立安全隔离。
-QQ 优先匹配信封发件地址中的数字账号，并核对目标和 X-QQ-AUTO-FWD。其他邮件匹配 To、Cc、Delivered-To、X-Original-To、X-Forwarded-To 中唯一的已登记账号；多个匹配不猜测。From、正文不用于来源识别。历史邮件在读取时识别，不改写原邮件。
+QQ 优先提取信封发件地址中的数字账号，并核对目标和 X-QQ-AUTO-FWD，不依赖备注表。其次识别目标匹配的 X-Forwarded-For / X-Forwarded-To 来源目标对（包括已实测 Gmail），多跳或相互冲突的信息不猜测。其他邮件优先使用唯一的 Delivered-To / X-Original-To 原投递地址，再回退到唯一的 To / Cc 原收件人；直接发往统一地址的邮件不会归到其他抄送人。From、显示名称、正文和备注表不用于选择来源。历史邮件在读取时识别，不改写原邮件。
 此功能仅作归类，不是身份认证；邮件头可伪造，不能用于授权。其他服务商须分别实测，密送、列表和多次转发可能未知或推断不准确。
 验证码查询增加 `-Account 原邮箱地址`（Node CLI 为 `--account`），只选择已识别且来源相符的邮件，再结合原有发件人、主题、时间筛选。
+回归测试：`pnpm --dir frontend test src/utils/__tests__/forwarding-account.test.js src/components/__tests__/mail-account.test.js`，覆盖无登记识别、歧义、选填备注、重复显示和编辑失败；手动部署也运行这些检查。上线后检查桌面、移动端邮件详情和备注操作，并核对现有邮件、备注与转发规则未变。
 
 ## 统一入口
 

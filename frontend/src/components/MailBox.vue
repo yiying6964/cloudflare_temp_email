@@ -60,6 +60,7 @@ const props = defineProps({
     default: false
   },
   enableMailProcessing: Boolean,
+  saveAccountLabel: { type: Function, default: null },
   updateMailReadStatus: {
     type: Function,
     default: () => { }
@@ -67,6 +68,15 @@ const props = defineProps({
 })
 
 const localFilterKeyword = ref('')
+
+const updateAccountLabel = async (mail, label) => {
+  await props.saveAccountLabel({ address: mail.address, source: mail.forwarding_account, label });
+  const normalized = label.trim();
+  const accountLabel = normalized && normalized.toLowerCase() !== mail.forwarding_account.toLowerCase() ? normalized : null;
+  for (const row of rawData.value) {
+    if (row.address === mail.address && row.forwarding_account === mail.forwarding_account) row.account_label = accountLabel;
+  }
+};
 
 const {
   isDark, mailboxSplitSize, mailListView, mailListPreviewLineClamp, indexTab, loading,
@@ -493,6 +503,7 @@ onBeforeUnmount(() => {
           <n-card :bordered="false" v-if="curMail" class="mail-item" :title="mailTranslation?.subject ?? curMail.subject"
             style="overflow: auto; max-height: 100vh;">
             <MailContentRenderer v-model:translation="mailTranslation" :mail="curMail" :showEMailTo="showEMailTo"
+              :saveAccountLabel="saveAccountLabel ? updateAccountLabel : null"
               :enableUserDeleteEmail="enableUserDeleteEmail" :showReply="showReply" :showSaveS3="showSaveS3"
               :enableMailReadStatus="enableMailReadStatus" :onUpdateMailReadStatus="toggleCurrentMailUnread"
               :enableMailProcessing="enableMailProcessing"
@@ -553,6 +564,7 @@ onBeforeUnmount(() => {
         <n-drawer-content :title="mailTranslation?.subject ?? curMail?.subject ?? ''" closable>
           <div class="mail-mobile-reader">
             <MailContentRenderer v-model:translation="mailTranslation" :mail="curMail" :showEMailTo="showEMailTo"
+              :saveAccountLabel="saveAccountLabel ? updateAccountLabel : null"
               :enableUserDeleteEmail="enableUserDeleteEmail" :showReply="showReply" :showSaveS3="showSaveS3"
               :enableMailReadStatus="enableMailReadStatus" :onUpdateMailReadStatus="toggleCurrentMailUnread"
               :enableMailProcessing="enableMailProcessing"

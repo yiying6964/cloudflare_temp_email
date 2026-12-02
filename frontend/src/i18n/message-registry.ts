@@ -212,6 +212,12 @@ export const MESSAGE_REGISTRY = {
   "components.MailContentRenderer": {
     "forwardingAccount": { "en": "Account", "zh": "来源账号" },
     "unknownAccount": { "en": "Unknown", "zh": "未知" },
+    "editAccountLabel": { "en": "Edit label", "zh": "修改备注" },
+    "accountLabelOptional": { "en": "Label (optional)", "zh": "备注（选填）" },
+    "accountLabelHint": { "en": "Leave blank to show only the email address", "zh": "留空仅显示邮箱地址" },
+    "saveAccountLabel": { "en": "Save", "zh": "保存" },
+    "cancelAccountLabel": { "en": "Cancel", "zh": "取消" },
+    "accountLabelFailed": { "en": "Could not save the label. Try again.", "zh": "备注保存失败，请重试。" },
     "accountClassificationHint": { "en": "Inferred from forwarding envelope or recipient headers; not identity verification. Missing or ambiguous matches are Unknown.", "zh": "根据转发信封或收件人邮件头推断，不代表身份认证；缺失或有歧义时显示未知。" },
     "from": {
       "en": "From",
@@ -2993,13 +2999,7 @@ export const MESSAGE_REGISTRY = {
     }
   },
   "views.admin.Mails": {
-    "editAccount": { "en": "Select an account to edit, or add below", "zh": "选择已有账号编辑，或在下方添加" },
-    "manageAccounts": { "en": "Manage forwarding account labels", "zh": "管理转发账号备注" },
-    "accountHint": { "en": "Multiple accounts can share one receiving address. Register original accounts to recognize QQ forwarding envelopes or recipient headers. Missing or ambiguous matches show Unknown. Labels are not identity verification. Search account names in the current-page filter below.", "zh": "多个账号可以共用一个接收地址。登记原邮箱后，根据 QQ 转发信封或收件人邮件头识别；缺失或有歧义时显示未知。标注不代表身份认证。下方当前页筛选支持搜索账号和备注。" },
-    "receivingAddress": { "en": "Shared receiving address", "zh": "统一接收地址" },
-    "sourceAccount": { "en": "Original email account", "zh": "原邮箱账号" },
-    "accountLabel": { "en": "Account label", "zh": "账号备注" },
-    "saveAccount": { "en": "Save account label", "zh": "保存账号备注" },
+    "accountHint": { "en": "Source accounts are detected automatically. Labels are optional in mail details; uncertain sources appear as Unknown.", "zh": "来源账号自动识别，无需登记；可在邮件详情中选填备注，无法确定时显示“未知”。" },
     "saved": { "en": "Account label saved", "zh": "账号备注已保存" },
     "addressQueryTip": {
       "en": "Leave blank to query all addresses",

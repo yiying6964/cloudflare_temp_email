@@ -7,6 +7,7 @@ import { CloudDownloadRound, ReplyFilled, ForwardFilled, FullscreenRound, ImageR
   TranslateRound } from '@vicons/material'
 import ShadowHtmlComponent from "./ShadowHtmlComponent.vue";
 import AiExtractInfo from "./AiExtractInfo.vue";
+import MailAccount from "./MailAccount.vue";
 import { useMailProcessing } from "./mail-ai-processing/useMailProcessing";
 import { getDownloadEmlUrl } from '../utils/email-parser';
 import { blockRemoteContent } from '../utils/remote-content-policy';
@@ -50,6 +51,7 @@ const props = defineProps({
     default: false
   },
   enableMailProcessing: Boolean,
+  saveAccountLabel: { type: Function, default: null },
   // 回调函数 props
   onDelete: {
     type: Function,
@@ -196,10 +198,7 @@ const handleSaveToS3 = async (filename, blob) => {
 <template>
   <div class="mail-content-renderer">
     <div class="mail-details">
-      <div v-if="mail.account_status" class="mail-address" :title="t('accountClassificationHint')">
-        <n-text depth="3" class="mail-address-label">{{ t('forwardingAccount') }}</n-text>
-        <n-text :type="mail.account_label ? 'success' : 'default'">{{ mail.account_label ? `${mail.account_label} · ${mail.forwarding_account}` : t('unknownAccount') }}</n-text>
-      </div>
+      <MailAccount v-if="mail.account_status" :mail="mail" :save-label="saveAccountLabel" />
       <div class="mail-address">
         <n-text depth="3" class="mail-address-label">{{ t('from') }}</n-text>
         <n-text depth="2">{{ mail.source }}</n-text>
