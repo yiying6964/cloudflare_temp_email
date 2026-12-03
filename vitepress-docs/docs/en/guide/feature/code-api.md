@@ -48,6 +48,34 @@ The example code is fictitious. Received time is UTC. No subjects, bodies, attac
 | 429 | rate_limited | Wait for Retry-After |
 | 500 / 503 | internal_error / unavailable | Stop rapid retries and check the service |
 
+## Strict Lookup For Automated Registration
+
+Legacy account-only calls remain compatible. Before sending a verification email,
+call `POST /v1/code/checkpoint` with the same Bearer token and
+`{"account":"your-account@qq.com","site_origin":"https://api.example.com"}`.
+It returns `status: "checkpoint"`, `checkpoint`, `account`, `site_origin`,
+`not_before`, `expires_at` and `server_time`. The encrypted five-minute checkpoint
+binds the policy, account, exact site origin and highest existing mail ID. Wait at
+least `not_before - server_time` before asking the target site to send its code.
+
+Then query `/v1/code` with that unchanged `checkpoint` and `site_origin`.
+Only later IDs with receipt and original Date timestamps at or after `not_before`
+qualify. The sender domain must exactly equal the site's hostname, or mail text/HTML
+must contain an HTTPS link with the exact site origin. No parent-domain, brand or
+display-name guessing, and no fetching mail links. For templates without either
+signal, explicitly supply both exact `sender` and `subject` keyword as the mapping.
+Missing dates, a behind-clock sender, or unproven correlation return `not_found`
+rather than falling back to old mail.
+
+Strict success adds `site_origin`, `sent_at` and an opaque `message_id`, stable
+within the same policy without exposing database IDs. Clients must durably claim
+that identity together with the task/code transition; repeat reads do not grant
+permission to register again. Different codes across matching fresh messages return
+`409 ambiguous`, not the latest code. Invalid, cross-origin or expired checkpoints
+return `400 invalid_checkpoint`. Nothing is consumed, modified or sent by this API.
+Serialize email requests per mailbox, poll every five seconds for at most two
+minutes, and never automatically resend or repeat registration after a timeout.
+
 ## Boundaries
 
 The API requires QQ forwarding-envelope markers or a Gmail source/destination forwarding pair. To/Cc/Delivered-To-only attribution accepted for UI classification is insufficient here. Unknown or conflicting sources never supply codes. Headers are not cryptographic proof of source-account identity; do not use this classification to authorize payments or authenticate the original account. Tokens strictly constrain the declared account/receiving address and cannot invoke the mail application's admin, raw-mail, list or send APIs.

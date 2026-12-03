@@ -47,6 +47,84 @@ async function request(env, input=baseInput(), options={}) {
     ...((options.method||'POST')==='GET'?{}:{body:options.body??JSON.stringify(input)}) }),env);
 }
 
+function strictFixture(t) {
+  let time = Math.floor(Date.now() / 1000) * 1000;
+  t.mock.method(Date, 'now', () => time);
+  const context = environment(t);
+  const insert = (code, { sent = time, received = time, sender = 'sender@example.com', text = '', date = true } = {}) => {
+    const mail = qqMail(code);
+    mail.raw = mail.raw.replace('sender@example.com', sender) + '\r\n' + text;
+    if (date) mail.raw = `Date: ${new Date(sent).toUTCString()}\r\n` + mail.raw;
+    context.db.prepare('INSERT INTO raw_mails(source,address,raw,created_at) VALUES(?,?,?,?)').run(mail.source,mail.address,mail.raw,timestamp(received));
+  };
+  return { ...context, insert, advance(ms) { time += ms; }, time: () => time };
+}
+
+test('checkpoint mode returns only new site-bound mail with stable opaque identity and remains read-only', async t => {
+  const f = strictFixture(t);
+  const issued = await (await request(f.env, { account, site_origin: 'https://example.com' }, { path: '/v1/code/checkpoint' })).json();
+  assert.equal(issued.status, 'checkpoint');
+  assert.ok(Date.parse(issued.not_before) > f.time());
+  assert.ok(!issued.checkpoint.includes(account));
+  f.advance(10000); f.insert('A1b2C3');
+  const before = f.db.prepare('SELECT * FROM raw_mails').all();
+  const input = { account, site_origin: 'https://example.com', checkpoint: issued.checkpoint };
+  const response = await request(f.env, input); assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.status, 'found'); assert.equal(result.code, 'A1b2C3');
+  assert.equal(result.site_origin, input.site_origin); assert.match(result.message_id, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal((await (await request(f.env,input)).json()).message_id, result.message_id);
+  assert.deepEqual(Object.keys(result).sort(), ['account','code','message_id','received_at','sent_at','site_origin','status']);
+  assert.deepEqual(f.db.prepare('SELECT * FROM raw_mails').all(), before);
+});
+
+test('checkpoint rejects stored old mail, delayed old originals, missing dates and unrelated senders', async t => {
+  const f = strictFixture(t);
+  f.insert('OLD001', { sent: f.time()+10000, received: f.time()+10000 });
+  const issued = await (await request(f.env, { account, site_origin: 'https://example.com' }, { path:'/v1/code/checkpoint' })).json();
+  f.advance(20000);
+  f.insert('OLD002', { sent: f.time()-60000 });
+  f.insert('NO1234', { date:false });
+  f.insert('OTHER1', { sender:'sender@unrelated.example' });
+  const input = { account, site_origin:'https://example.com', checkpoint:issued.checkpoint };
+  assert.equal((await (await request(f.env,input)).json()).status, 'not_found');
+  f.insert('GOOD01', { sender:'mail@transactional.example', text:'Open https://example.com/login' });
+  assert.equal((await (await request(f.env,input)).json()).code, 'GOOD01');
+});
+
+test('checkpoint never guesses parent domains or different codes across fresh matching messages', async t => {
+  const f = strictFixture(t);
+  const issued = await (await request(f.env, { account, site_origin:'https://api.example.com' }, { path:'/v1/code/checkpoint' })).json();
+  f.advance(10000); f.insert('PAR123', { sender:'sender@example.com' });
+  const input = { account, site_origin:'https://api.example.com', checkpoint:issued.checkpoint };
+  assert.equal((await (await request(f.env,input)).json()).status, 'not_found');
+  f.insert('FIRST1', { sender:'sender@api.example.com' }); f.insert('SECOND2', { sender:'sender@api.example.com' });
+  assert.equal((await request(f.env,input)).status, 409);
+});
+
+test('checkpoint requires explicitly paired sender and subject when overriding site-link evidence', async t => {
+  const f = strictFixture(t);
+  const issued = await (await request(f.env,{account,site_origin:'https://api.example.com'},{path:'/v1/code/checkpoint'})).json();
+  f.advance(10000); f.insert('048216');
+  const input = { account,site_origin:'https://api.example.com',checkpoint:issued.checkpoint };
+  assert.equal((await request(f.env,{...input,sender:'sender@example.com'})).status,400);
+  assert.equal((await (await request(f.env,{...input,sender:'sender@example.com',subject:'Verification test'})).json()).code,'048216');
+});
+
+test('checkpoint cannot be forged, cross-origin, expired, or used with a different account policy', async t => {
+  const f = strictFixture(t);
+  const issued = await (await request(f.env,{account,site_origin:'https://example.com'},{path:'/v1/code/checkpoint'})).json();
+  const input = {account,site_origin:'https://example.com',checkpoint:issued.checkpoint};
+  assert.equal((await request(f.env,{...input,site_origin:'https://other.example.com'})).status,400);
+  const [nonce,body] = issued.checkpoint.split('.');
+  assert.equal((await request(f.env,{...input,checkpoint:nonce+'.'+(body[0]==='A'?'B':'A')+body.slice(1)})).status,400);
+  const otherToken='aisz_code_'+'b'.repeat(43);
+  f.env.CODE_API_POLICIES=JSON.stringify([{...policy(),id:'112345abcdef',hash:createHash('sha256').update(otherToken).digest('hex')}]);
+  assert.equal((await request(f.env,input,{headers:{Authorization:'Bearer '+otherToken}})).status,400);
+  f.env.CODE_API_POLICIES=JSON.stringify([policy()]); f.advance(301000);
+  assert.equal((await request(f.env,input)).status,400);
+});
+
 test('real Worker entry parses MIME, returns only code metadata and never writes', async t=>{
   const {env,db,queries}=environment(t);
   const before=db.prepare('SELECT * FROM raw_mails').all();

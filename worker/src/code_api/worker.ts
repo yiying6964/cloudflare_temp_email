@@ -1,6 +1,7 @@
 import PostalMime from 'postal-mime';
 import { identifyForwardingAccount } from '../utils/forwarding_account';
 import { selectLatestCode } from '../../../shared/verification-code.mjs';
+import { createCheckpoint, openCheckpoint, messageIdentity, matchesSite, siteOrigin } from './checkpoint';
 
 type Policy = { id: string; hash: string; account: string; destination: string; expires_at: string; enabled: boolean };
 type CodeEnv = { DB: D1Database; CODE_API_POLICIES: string; TOKEN_LIMITER: RateLimit; IP_LIMITER: RateLimit };
@@ -62,8 +63,8 @@ async function boundedBytes(stream: ReadableStream<Uint8Array>, limit: number): 
 
 async function handle(request: Request, env: CodeEnv): Promise<Response> {
     const path = new URL(request.url).pathname;
-    if (path !== '/v1/code' && path !== '/health') return json({ status: 'route_not_found' }, 404);
-    if ((path === '/v1/code' && request.method !== 'POST') || (path === '/health' && request.method !== 'GET')) {
+    if (!['/v1/code', '/v1/code/checkpoint', '/health'].includes(path)) return json({ status: 'route_not_found' }, 404);
+    if ((path.startsWith('/v1/code') && request.method !== 'POST') || (path === '/health' && request.method !== 'GET')) {
         return json({ status: 'method_not_allowed' }, 405);
     }
     if (!env.TOKEN_LIMITER || !env.IP_LIMITER || !env.CODE_API_POLICIES || !env.DB) return json({ status: 'unavailable' }, 503);
@@ -87,13 +88,24 @@ async function handle(request: Request, env: CodeEnv): Promise<Response> {
     } catch (error) {
         return json({ status: error instanceof ScanLimit ? 'request_too_large' : 'invalid_json' }, error instanceof ScanLimit ? 413 : 400);
     }
-    const allowedKeys = ['account', 'sender', 'subject', 'since', 'max_age_seconds', 'digits', 'format'];
+    const allowedKeys = ['account', 'sender', 'subject', 'since', 'max_age_seconds', 'digits', 'format', 'site_origin', 'checkpoint'];
     if (!input || Array.isArray(input) || typeof input !== 'object' || Object.keys(input).some(key => !allowedKeys.includes(key))) {
         return json({ status: 'invalid_request' }, 400);
     }
     if (typeof input.account !== 'string' || input.account.trim().toLowerCase() !== policy.account) {
         return json({ status: 'account_not_allowed' }, 403);
     }
+    const origin = siteOrigin(input.site_origin);
+    if (path === '/v1/code/checkpoint') {
+        if (!origin || Object.keys(input).some(key => !['account', 'site_origin'].includes(key))) return json({ status: 'invalid_request' }, 400);
+        const latest = await env.DB.prepare('SELECT coalesce(max(id),0) AS id FROM raw_mails WHERE address = ?').bind(policy.destination).all<{ id: number }>();
+        if (!latest.success) throw new Error('Read failed');
+        return json({ status: 'checkpoint', account: policy.account, site_origin: origin,
+            ...await createCheckpoint(policy, origin, latest.results[0]?.id ?? 0, now), server_time: new Date(now).toISOString() });
+    }
+    const strict = input.checkpoint !== undefined;
+    const checkpoint = strict && origin ? await openCheckpoint(input.checkpoint, policy, origin, now) : undefined;
+    if ((strict && !checkpoint) || (!strict && input.site_origin !== undefined)) return json({ status: 'invalid_checkpoint' }, 400);
     const maxAge = input.max_age_seconds ?? 600;
     const format = input.format ?? 'auto';
     const sender = optionalText(input.sender)?.toLowerCase();
@@ -106,7 +118,8 @@ async function handle(request: Request, env: CodeEnv): Promise<Response> {
         || !Number.isInteger(maxAge) || Number(maxAge) < 30 || Number(maxAge) > MAX_WINDOW_SECONDS
         || (input.digits !== undefined && (!Number.isInteger(input.digits) || Number(input.digits) < 4 || Number(input.digits) > 12))
         || typeof format !== 'string' || !['auto', 'numeric', 'mixed', 'letters'].includes(format)) return json({ status: 'invalid_request' }, 400);
-    const cutoff = Math.max(requestedSince === undefined ? 0 : Date.parse(requestedSince), now - Number(maxAge) * 1000);
+    if (strict && Boolean(sender) !== Boolean(subject)) return json({ status: 'invalid_request' }, 400);
+    const cutoff = Math.max(requestedSince === undefined ? 0 : Date.parse(requestedSince), now - Number(maxAge) * 1000, checkpoint ? Date.parse(checkpoint.not_before) : 0);
     const since = new Date(cutoff).toISOString();
     // Only SELECTs against the existing mail table. No read-status changes or cleanup.
     const metadata = await env.DB.prepare('SELECT id, coalesce(length(CAST(raw AS BLOB)), 0) + coalesce(length(raw_blob), 0) AS bytes '
@@ -139,8 +152,24 @@ async function handle(request: Request, env: CodeEnv): Promise<Response> {
         if (account.forwarding_account !== policy.account || account.account_status !== 'identified'
             || !['qq-envelope', 'forwarded-for'].includes(account.account_method || '')) continue;
         const parsed = await PostalMime.parse(raw);
+        const sentAt = parsed.date ? Date.parse(parsed.date) : NaN;
+        const candidate = { sender: parsed.from?.address || '', text: parsed.text || '', html: parsed.html || '' };
+        if (checkpoint && (row.id <= checkpoint.after_id || !Number.isFinite(sentAt) || sentAt < Date.parse(checkpoint.not_before)
+            || sentAt > now + 30000 || (!(sender && subject) && !matchesSite(candidate, checkpoint.site_origin)))) continue;
         messages.push({ id: row.id, address: row.address, created_at: row.created_at, ...account,
-            sender: parsed.from?.address || '', subject: parsed.subject || '', text: parsed.text || '', html: parsed.html || '' });
+            ...candidate, subject: parsed.subject || '', sent_at: Number.isFinite(sentAt) ? new Date(sentAt).toISOString() : null });
+    }
+    if (checkpoint) {
+        const candidates = messages.map(mail => ({ mail, result: selectLatestCode([mail], { address: policy.destination, account: policy.account,
+            sender, subject, since, digits: input.digits, format, allowNumericFallback: sender !== undefined && subject !== undefined }) }));
+        if (candidates.some(item => item.result.status === 'ambiguous')) return json({ status: 'ambiguous' }, 409);
+        const found = candidates.filter(item => item.result.status === 'found');
+        if (new Set(found.map(item => item.result.code)).size > 1) return json({ status: 'ambiguous' }, 409);
+        found.sort((a, b) => b.mail.id - a.mail.id);
+        if (!found.length) return json({ status: 'not_found', retry_after: 5 });
+        const { mail, result } = found[0];
+        return json({ status: 'found', account: policy.account, site_origin: checkpoint.site_origin, code: result.code,
+            received_at: result.received_at, sent_at: mail.sent_at, message_id: await messageIdentity(policy, mail.id, mail.created_at) });
     }
     const result = selectLatestCode(messages, { address: policy.destination, account: policy.account,
         sender, subject, since, digits: input.digits, format,

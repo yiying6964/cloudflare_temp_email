@@ -50,6 +50,25 @@ curl 'https://codes.aisz.mom/v1/code' \
 | 429 | rate_limited | 按 Retry-After 等待 |
 | 500 / 503 | internal_error / unavailable | 停止高频重试，检查服务 |
 
+## 自动注册的严格取码
+
+旧的邮箱查询接口仍兼容。自动注册应先用同一 Bearer Token 调用
+`POST /v1/code/checkpoint`，正文为 `{"account":"your-account@qq.com","site_origin":"https://api.example.com"}`。
+返回 `status: "checkpoint"`、`checkpoint`、`account`、`site_origin`、`not_before`、`expires_at` 和 `server_time`。
+检查点绑定当前 Token 策略、邮箱、确切站点源和已有邮件最高 ID，有效期五分钟。
+客户端必须等待至少 `not_before - server_time` 的时间后，才向目标站点请求验证码，避免秒级收件时间边界混入旧码。
+
+随后查询同一接口 `/v1/code`，正文增加原样保存的 `checkpoint` 和 `site_origin`。
+仅接受检查点之后写入、收件时间及原始 `Date` 都不早于 `not_before` 的邮件。
+发件域名必须等于站点完整主机名，或邮件中存在该站点确切 HTTPS 源的链接；不猜测父域名、品牌或展示名，也不访问邮件链接。
+不含这些关联证据的模板，可明确同时指定准确 `sender` 与 `subject` 关键词作为本站映射。
+缺少原始日期、上游时钟落后或无法证明站点归属时返回 `not_found`，不会为了自动化降级取旧码。
+
+严格成功响应另含 `site_origin`、`sent_at` 和 `message_id`。`message_id` 是同一策略下稳定的、不暴露原始 ID 的 HMAC 标识。
+客户端应持久化领取记录，在同一事务中绑定任务和验证码；不能把重复读取当作新的注册授权。
+多个匹配新邮件含不同验证码时返回 `409 ambiguous`，而不是取最新一封。无效、跨站点或过期检查点返回 `400 invalid_checkpoint`。
+接口仍不会消费验证码、修改邮件或发送验证码；同邮箱发码应串行，查询每五秒一次、等待最多两分钟，超时不要自动重发或重新注册。
+
 ## 安全与范围
 
 只接受明确 QQ 转发信封标记或 Gmail 转发来源/目标对；仅凭 To/Cc/Delivered-To 推测的来源不会被专用接口授权。缺失、冲突的来源不返回验证码。即使后台看到了一个推测来源，也不一定能在这里取码。
