@@ -8,6 +8,7 @@
 
 ## v1.15.0(main)
 
+- fix: |Scoped code API| Accept account-only requests for the latest code within 10 minutes, with optional sender, subject and since filters; retain legacy parameters, strict local readers, token account isolation, within-email ambiguity protection and read-only access without changing inbound mail or forwarding.
 - fix: |Scoped code API| Allow bounded DNS/TLS propagation after first deployment while failing immediately on authentication-check regressions.
 - feat: |Scoped code API| Add a separately deployed read-only Worker with source-account-scoped hashed tokens, expiry and rate limits; share extraction rules and return recent codes only without changing inbound mail, stored messages or forwarding rules.
 

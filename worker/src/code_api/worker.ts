@@ -1,6 +1,6 @@
 import PostalMime from 'postal-mime';
 import { identifyForwardingAccount } from '../utils/forwarding_account';
-import { selectCode } from '../../../shared/verification-code.mjs';
+import { selectLatestCode } from '../../../shared/verification-code.mjs';
 
 type Policy = { id: string; hash: string; account: string; destination: string; expires_at: string; enabled: boolean };
 type CodeEnv = { DB: D1Database; CODE_API_POLICIES: string; TOKEN_LIMITER: RateLimit; IP_LIMITER: RateLimit };
@@ -14,6 +14,7 @@ const isoTime = (value: unknown): value is string => typeof value === 'string'
     && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)$/.test(value)
     && Number.isFinite(Date.parse(value));
 const sqlTime = (value: number) => new Date(value).toISOString().slice(0, 19).replace('T', ' ');
+const optionalText = (value: unknown): string | undefined => typeof value === 'string' ? value.trim() || undefined : undefined;
 
 export function parsePolicies(value: string): Policy[] {
     const policies: Policy[] = JSON.parse(value);
@@ -95,12 +96,17 @@ async function handle(request: Request, env: CodeEnv): Promise<Response> {
     }
     const maxAge = input.max_age_seconds ?? 600;
     const format = input.format ?? 'auto';
-    if (!emailAddress(input.sender) || typeof input.subject !== 'string' || !input.subject.trim() || input.subject.length > 200
-        || !isoTime(input.since) || Date.parse(input.since) < now - MAX_WINDOW_SECONDS * 1000 || Date.parse(input.since) > now + 30000
+    const sender = optionalText(input.sender)?.toLowerCase();
+    const subject = optionalText(input.subject);
+    const requestedSince = optionalText(input.since);
+    if (['sender', 'subject', 'since'].some(key => input[key] != null && typeof input[key] !== 'string')
+        || (sender !== undefined && !emailAddress(sender)) || (subject !== undefined && subject.length > 200)
+        || (requestedSince !== undefined && (!isoTime(requestedSince)
+            || Date.parse(requestedSince) < now - MAX_WINDOW_SECONDS * 1000 || Date.parse(requestedSince) > now + 30000))
         || !Number.isInteger(maxAge) || Number(maxAge) < 30 || Number(maxAge) > MAX_WINDOW_SECONDS
         || (input.digits !== undefined && (!Number.isInteger(input.digits) || Number(input.digits) < 4 || Number(input.digits) > 12))
         || typeof format !== 'string' || !['auto', 'numeric', 'mixed', 'letters'].includes(format)) return json({ status: 'invalid_request' }, 400);
-    const cutoff = Math.max(Date.parse(input.since), now - Number(maxAge) * 1000);
+    const cutoff = Math.max(requestedSince === undefined ? 0 : Date.parse(requestedSince), now - Number(maxAge) * 1000);
     const since = new Date(cutoff).toISOString();
     // Only SELECTs against the existing mail table. No read-status changes or cleanup.
     const metadata = await env.DB.prepare('SELECT id, coalesce(length(CAST(raw AS BLOB)), 0) + coalesce(length(raw_blob), 0) AS bytes '
@@ -136,8 +142,11 @@ async function handle(request: Request, env: CodeEnv): Promise<Response> {
         messages.push({ id: row.id, address: row.address, created_at: row.created_at, ...account,
             sender: parsed.from?.address || '', subject: parsed.subject || '', text: parsed.text || '', html: parsed.html || '' });
     }
-    const result = selectCode(messages, { address: policy.destination, account: policy.account,
-        sender: input.sender.toLowerCase(), subject: input.subject.trim(), since, digits: input.digits, format });
+    const result = selectLatestCode(messages, { address: policy.destination, account: policy.account,
+        sender, subject, since, digits: input.digits, format,
+        // Without both legacy filters, ordinary six-digit order/receipt numbers
+        // are not enough: a verification-code cue must identify the candidate.
+        allowNumericFallback: sender !== undefined && subject !== undefined });
     if (result.status === 'ambiguous') return json({ status: 'ambiguous' }, 409);
     if (result.status !== 'found') return json({ status: 'not_found', retry_after: 5 });
     return json({ status: 'found', account: policy.account, code: result.code, received_at: result.received_at });

@@ -6,16 +6,26 @@
 
 ## 调用
 
-先在目标网站请求验证码前记录 `since`，使用带时区的 ISO 时间。只在自己可信的软件后端配置 Token，不要放在网页公开 JavaScript、URL、截图或日志中。
+只需提供邮箱 `account` 和该邮箱自己的 Bearer Token，默认返回最近 10 分钟内最新一封验证码邮件的验证码。不需要提前知道发件地址或主题。只在自己可信的软件后端配置 Token，不要放在网页公开 JavaScript、URL、截图或日志中。
 
 ```bash
 curl 'https://codes.aisz.mom/v1/code' \
   -H "Authorization: Bearer $CODE_API_TOKEN" \
   -H 'Content-Type: application/json' \
-  --data '{"account":"your-account@qq.com","sender":"noreply@example.com","subject":"验证码","since":"2026-12-03T10:00:00+08:00"}'
+  --data '{"account":"your-account@qq.com"}'
 ```
 
-时间仅为格式示例，调用时必须换成本次请求验证码的时间。`account` 必须与 Token 绑定邮箱相同；`sender` 为实际验证码发件邮箱（精确匹配），`subject` 为主题关键词。可选 `max_age_seconds` 默认为 600，允许 30 至 1800；`since` 不能早于当前时间 30 分钟。实际查询从两者中更近的时间开始。只按收件时间过滤，无法判断第三方验证码是否已使用、撤销或提前失效。
+`account` 必须与 Token 绑定邮箱相同。`sender`、`subject`、`since` 全部选填；省略、空字符串或 null 都表示不添加该条件。提供时，`sender` 精确匹配发件邮箱，`subject` 不区分大小写匹配主题关键词。多个网站同时发码时可以加这些条件，接口不会自动知道你正在登录哪一个网站。
+
+旧调用参数仍然支持，结果为满足筛选条件的最新验证码邮件：
+
+```json
+{"account":"your-account@qq.com","sender":"noreply@example.com","subject":"验证码","since":"2026-12-03T10:00:00+08:00"}
+```
+
+时间仅为格式示例。可在目标网站请求验证码前记录带时区的 ISO 时间作为 `since`，避免返回本次请求前的码；不传就按最近 10 分钟查询。可选 `max_age_seconds` 默认为 600，允许 30 至 1800；显式 `since` 不能早于当前时间 30 分钟。实际查询从两者中更近的时间开始。只按收件时间过滤，无法判断第三方验证码是否已使用、撤销或提前失效，重复查询也不会消费或删除验证码。
+
+同一邮箱多封邮件有不同验证码时，按接收时间选择最新一封；同一秒内按邮件 ID 选择后写入的一封。最新一封中有多个不同候选码才返回 `ambiguous`，不会回退使用旧码。未同时提供发件人和主题时，需要验证码提示来识别候选码，避免把普通订单号当验证码；完整旧参数保留原有数字兜底匹配。本机 `read-code.ps1` / `read-verification-code.mjs` 的严格筛选和跨邮件歧义行为不变。
 
 可选 `digits` 为 4 至 12 的整数；不填时按明确提示自动判断长度。`format` 为 `auto`（默认）、`numeric`、`mixed` 或 `letters`，与本机提取规则一致。
 
@@ -34,7 +44,7 @@ curl 'https://codes.aisz.mom/v1/code' \
 | 400 / 415 | invalid_request / invalid_json / invalid_content_type | 核对参数、时区和 JSON |
 | 401 | unauthorized | Token 错误、过期或已撤销 |
 | 403 | account_not_allowed | 换成该邮箱自己的 Token |
-| 409 | ambiguous | 不猜测；缩小主题/时间条件 |
+| 409 | ambiguous | 最新匹配邮件中有多个不同码；不要猜测，可提供明确格式/长度或重新发码 |
 | 413 | request_too_large | 请求 JSON 上限 4 KB |
 | 422 | scan_limit | 缩小 since 时间范围 |
 | 429 | rate_limited | 按 Retry-After 等待 |
@@ -54,7 +64,8 @@ curl 'https://codes.aisz.mom/v1/code' \
 
 ```powershell
 .\deploy\show-code-api-access.ps1 -Account 'your-account@qq.com'
-$since = [DateTimeOffset]::Now.ToString('o') # 请求验证码前记录
+.\deploy\call-code-api.ps1 -Account 'your-account@qq.com'
+$since = [DateTimeOffset]::Now.ToString('o') # 可选：请求验证码前记录
 .\deploy\call-code-api.ps1 -Account 'your-account@qq.com' -Sender 'noreply@example.com' -Subject '验证码' -Since $since
 ```
 

@@ -60,6 +60,62 @@ test('real Worker entry parses MIME, returns only code metadata and never writes
   assert.deepEqual(db.prepare('SELECT * FROM raw_mails').all(),before);
   assert.equal(queries.length,2);
 });
+test('account-only requests return the latest code, not insertion order or a newer ordinary email', async t => {
+  const latest = { ...qqMail('a01Bc2'), created_at: timestamp(now() - 30000) };
+  const older = { ...qqMail('048216'), created_at: timestamp(now() - 120000) };
+  const receipt = { ...qqMail(), created_at: timestamp(now() - 10000),
+    raw: 'From: orders@example.com\r\nTo: ' + account + '\r\nSubject: Receipt\r\n\r\nOrder number: 654321' };
+  const { env, db } = environment(t, [latest, older, receipt]);
+  const before = db.prepare('SELECT * FROM raw_mails').all();
+  const response = await request(env, { account });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.code, 'a01Bc2');
+  assert.equal(result.received_at, latest.created_at);
+  assert.deepEqual(Object.keys(result).sort(), ['account', 'code', 'received_at', 'status']);
+  assert.deepEqual(db.prepare('SELECT * FROM raw_mails').all(), before);
+});
+test('same-second messages select the latest stored ID deterministically', async t => {
+  const time = timestamp(now() - 60000);
+  const { env } = environment(t, [
+    { ...qqMail('048216'), created_at: time }, { ...qqMail('a01Bc2'), created_at: time },
+  ]);
+  assert.equal((await (await request(env, { account })).json()).code, 'a01Bc2');
+  assert.equal((await (await request(env, baseInput())).json()).code, 'a01Bc2');
+});
+test('optional filters work independently and full legacy requests stay compatible', async t => {
+  const older = { ...qqMail('048216'), created_at: timestamp(now() - 180000) };
+  const latest = { ...qqMail('a01Bc2'), created_at: timestamp(now() - 30000) };
+  latest.raw = latest.raw.replace('sender@example.com', 'another@example.com')
+    .replace('Subject: Verification test', 'Subject: Different login');
+  const { env } = environment(t, [older, latest]);
+  for (const filters of [{}, { since: new Date(now() - 120000).toISOString() }]) {
+    assert.equal((await (await request(env, { account, ...filters })).json()).code, 'a01Bc2');
+  }
+  for (const filters of [{ sender: ' SENDER@example.com ' }, { subject: ' verification TEST ' },
+    { sender: 'sender@example.com', subject: 'Verification test' }, baseInput()]) {
+    assert.equal((await (await request(env, { account, ...filters })).json()).code, '048216');
+  }
+  assert.equal((await (await request(env, { ...baseInput(), since: new Date(now() - 120000).toISOString() })).json()).status, 'not_found');
+});
+test('omitted, empty and null optional filters use the default recent window', async t => {
+  const { env } = environment(t);
+  for (const filters of [{}, { sender: '', subject: '  ', since: '' }, { sender: null, subject: null, since: null }]) {
+    assert.equal((await (await request(env, { account, ...filters })).json()).code, '048216');
+  }
+  const old = environment(t, [{ ...qqMail(), created_at: timestamp(now() - 700000) }]);
+  assert.equal((await (await request(old.env, { account })).json()).status, 'not_found');
+  assert.equal((await (await request(old.env, { account, max_age_seconds: 1200 })).json()).code, '048216');
+  assert.equal((await (await request(old.env, { account, max_age_seconds: 1200,
+    since: new Date(now() - 300000).toISOString() })).json()).status, 'not_found');
+});
+test('account-only extraction rejects unlabelled numbers but legacy explicit filters retain their fallback', async t => {
+  const row = qqMail();
+  row.raw = row.raw.replace('Subject: Verification test', 'Subject: Receipt').replace('Your verification code is: 048216', 'Order number: 048216');
+  const { env } = environment(t, [row]);
+  assert.equal((await (await request(env, { account })).json()).status, 'not_found');
+  assert.equal((await (await request(env, { ...baseInput(), subject: 'Receipt' })).json()).code, '048216');
+});
 test('missing, forged, expired and revoked tokens fail before database access', async t=>{
   for(const authorization of ['', 'Bearer invalid', 'Bearer eyJhbGci.fake.jwt','Bearer aisz_code_'+'z'.repeat(43)]) {
     const {env,queries}=environment(t);
@@ -87,6 +143,7 @@ test('correctly scoped token cannot retrieve another source, destination or weak
     {...row,source:'sender@example.com',raw:row.raw.replace(`X-QQ-AUTO-FWD: ${destination}\r\n`,'')},
     {...row,source:'sender@example.com',raw:row.raw.replace(`X-QQ-AUTO-FWD: ${destination}`,`X-Original-To: ${account}`)}]);
   assert.equal((await (await request(env)).json()).status,'not_found');
+  assert.equal((await (await request(env, { account })).json()).status,'not_found');
 });
 test('Gmail forwarding pair has its own token scope', async t=>{
   const gmail='user@gmail.com';const row=qqMail('a01Bc2');
@@ -96,6 +153,16 @@ test('Gmail forwarding pair has its own token scope', async t=>{
   assert.equal((await (await request(env)).json()).status,'not_found');
   env.CODE_API_POLICIES=JSON.stringify([{...policy(),account:gmail}]);
   assert.equal((await (await request(env,{...baseInput(),account:gmail})).json()).code,'a01Bc2');
+  assert.equal((await (await request(env,{account:gmail})).json()).code,'a01Bc2');
+});
+test('minimal requests skip newer mail from other accounts, destinations and the future', async t => {
+  const own = { ...qqMail('a01Bc2'), created_at: timestamp(now() - 90000) };
+  const other = { ...qqMail('654321'), created_at: timestamp(now() - 10000),
+    source: '999999+auto_=inbox=example.com@qq.com' };
+  const { env } = environment(t, [own, other, { ...qqMail(), address: 'other@example.com' },
+    { ...qqMail(), created_at: timestamp(now() + 60000) }]);
+  assert.equal((await (await request(env, { account })).json()).code, 'a01Bc2');
+  assert.equal((await request(env, { account: '999999@qq.com' })).status, 403);
 });
 test('old mail, future mail, wrong sender and wrong subject cannot supply a code', async t=>{
   const row=qqMail();
@@ -110,15 +177,19 @@ test('max age and request-since independently exclude older codes', async t=>{
   assert.equal((await (await request(env,{...baseInput(),max_age_seconds:60})).json()).status,'not_found');
   assert.equal((await (await request(env,{...baseInput(),since:new Date(now()-60000).toISOString()})).json()).status,'not_found');
 });
-test('different candidates fail closed without exposing code or mail identifiers', async t=>{
-  const {env}=environment(t,[qqMail('048216'),qqMail('a01Bc2')]);
-  const response=await request(env);assert.equal(response.status,409);
-  assert.deepEqual(await response.json(),{status:'ambiguous'});
+test('different codes in the latest email fail closed without falling back to an older code', async t=>{
+  const latest = { ...qqMail('a01Bc2\nYour verification code is: 654321'), created_at: timestamp(now()-10000) };
+  const {env}=environment(t,[qqMail('048216'),latest]);
+  for (const input of [baseInput(), {account}]) {
+    const response=await request(env,input);assert.equal(response.status,409);
+    assert.deepEqual(await response.json(),{status:'ambiguous'});
+  }
 });
 test('invalid body, filters, formats and timestamps never reach the database', async t=>{
   const {env,queries}=environment(t);
   const cases=[{since:'2026-01-01T00:00:00Z'},{since:new Date(now()+60000).toISOString()},
-    {since:timestamp(now())},{sender:''},{subject:' '},{max_age_seconds:0},{max_age_seconds:1801},
+    {since:timestamp(now())},{sender:'invalid'},{subject:'x'.repeat(201)},{max_age_seconds:0},{max_age_seconds:1801},
+    ...['sender','subject','since'].flatMap(key => [false, 12, [], {}].map(value => ({[key]:value}))),
     {digits:3},{digits:13},{format:['auto']},{format:'bad'}];
   for(const value of cases) assert.equal((await request(env,{...baseInput(),...value})).status,400,JSON.stringify(value));
   assert.equal((await request(env,null,{body:'{'})).status,400);
@@ -152,6 +223,7 @@ test('compressed HTML-only and numeric-cell messages use the shared extractor', 
     const row=qqMail();row.raw=row.raw.replace('text/plain','text/html').replace('Your verification code is: 048216',`<p>${body}</p>`);
     const {env}=environment(t,[{...row,raw:null,raw_blob:gzipSync(row.raw)}]);
     assert.equal((await (await request(env)).json()).code,expected);
+    assert.equal((await (await request(env,{account})).json()).code,expected);
   }
 });
 test('route surface has no raw mail, admin, send, list or token-in-query access', async t=>{

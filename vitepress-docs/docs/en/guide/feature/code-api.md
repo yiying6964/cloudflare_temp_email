@@ -6,16 +6,26 @@ Each random 256-bit token authorizes exactly one original account and one intern
 
 ## Request
 
-Record `since` immediately before requesting a verification email. Use timezone-qualified ISO timestamps and keep the token in trusted backend configuration, never public browser JavaScript, URLs or logs.
+Only `account` and that account's Bearer token are required. By default, the API returns the code from the newest verification email received in the last 10 minutes; the caller need not know its sender or subject. Keep the token in trusted backend configuration, never public browser JavaScript, URLs or logs.
 
 ```bash
 curl 'https://codes.aisz.mom/v1/code' \
   -H "Authorization: Bearer $CODE_API_TOKEN" \
   -H 'Content-Type: application/json' \
-  --data '{"account":"your-account@qq.com","sender":"noreply@example.com","subject":"verification","since":"2026-12-03T02:00:00Z"}'
+  --data '{"account":"your-account@qq.com"}'
 ```
 
-Replace the example time with the current request time. Account must match the token; sender is an exact email address and subject is a substring. Optional `max_age_seconds` defaults to 600, accepts 30-1800; since cannot precede now by more than 30 minutes. The later cutoff applies. Mail age is not proof that a third-party code remains unused, unrevoked or valid.
+Account must match the token. `sender`, `subject`, and `since` are all optional; omitted, blank or null values add no filter. When provided, sender is an exact email address and subject is a case-insensitive substring. Use these filters when multiple services send codes concurrently: the API cannot infer which service you are logging into.
+
+Existing parameter combinations remain supported, selecting the newest verification email that matches them:
+
+```json
+{"account":"your-account@qq.com","sender":"noreply@example.com","subject":"verification","since":"2026-12-03T02:00:00Z"}
+```
+
+The timestamp is only an example. Optionally record a timezone-qualified ISO `since` before triggering a code to exclude earlier messages. Without it, query the last 10 minutes. Optional `max_age_seconds` defaults to 600 and accepts 30-1800; an explicit since cannot precede now by more than 30 minutes. The later cutoff applies. Mail age is not proof that a third-party code remains unused, unrevoked or valid. Repeated reads do not consume codes or delete messages.
+
+Different codes across emails select the newest received email; IDs break same-second ties in favor of the latest stored message. Conflicting codes within that newest email return `ambiguous`, without falling back to an older code. Without both sender and subject filters, a verification-code cue is required so ordinary order numbers do not become codes. Full legacy filters retain their numeric fallback. The local `read-code.ps1` / `read-verification-code.mjs` reader retains strict filters and cross-message ambiguity handling.
 
 Optional `digits` strictly selects a length of 4-12; omitting it enables cue-based length detection. `format` accepts `auto` (default), `numeric`, `mixed`, or `letters`, using the same extractor as local scripts.
 
@@ -32,7 +42,7 @@ The example code is fictitious. Received time is UTC. No subjects, bodies, attac
 | 400 / 415 | invalid_request / invalid_json / invalid_content_type | Correct JSON, filters and timestamp |
 | 401 | unauthorized | Invalid, expired or revoked token |
 | 403 | account_not_allowed | Use the token assigned to this account |
-| 409 | ambiguous | Narrow subject/time; do not guess |
+| 409 | ambiguous | Multiple codes in the newest matching email; specify a known format/length or request a new code, never guess |
 | 413 | request_too_large | JSON limit is 4 KB |
 | 422 | scan_limit | Narrow since |
 | 429 | rate_limited | Wait for Retry-After |
@@ -52,7 +62,8 @@ Tokens are DPAPI-encrypted for the current Windows user in sibling `.private/cod
 
 ```powershell
 .\deploy\show-code-api-access.ps1 -Account 'your-account@qq.com'
-$since = [DateTimeOffset]::Now.ToString('o') # Before requesting a code
+.\deploy\call-code-api.ps1 -Account 'your-account@qq.com'
+$since = [DateTimeOffset]::Now.ToString('o') # Optional: before requesting a code
 .\deploy\call-code-api.ps1 -Account 'your-account@qq.com' -Sender 'noreply@example.com' -Subject 'verification' -Since $since
 ```
 

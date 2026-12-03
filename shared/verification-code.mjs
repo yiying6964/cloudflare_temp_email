@@ -24,11 +24,11 @@ function mailText(mail) {
     });
 }
 
-function extractCodes(content, digits, format) {
+function extractCodes(content, digits, format, allowNumericFallback = true) {
   // Links and email addresses are not code evidence. Never execute mail HTML.
   const text = content.replace(/https?:\/\/\S+|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, ' ');
   const codes = new Set();
-  if (format === 'auto' || format === 'numeric') {
+  if (allowNumericFallback && (format === 'auto' || format === 'numeric')) {
     // Retain the original six-digit fallback when no explicit length is given.
     for (const code of text.match(new RegExp(`(?<![A-Za-z0-9_])[0-9]{${digits ?? 6}}(?![A-Za-z0-9_])`, 'g')) || []) codes.add(code);
   }
@@ -60,13 +60,15 @@ function extractCodes(content, digits, format) {
   return [...codes];
 }
 
-export function selectCode(messages, { address, sender, subject, since, digits, account, format = 'auto' }) {
+function collectCodeCandidates(messages, { address, sender, subject, since, digits, account, format = 'auto', allowNumericFallback = true }) {
   const cutoff = Date.parse(since);
-  if (!address || !sender || !subject || !Number.isFinite(cutoff)
+  if (!address || !Number.isFinite(cutoff)
+      || (sender !== undefined && (typeof sender !== 'string' || !sender))
+      || (subject !== undefined && (typeof subject !== 'string' || !subject))
       || !/(Z|[+-]\d\d:\d\d)$/.test(since)
       || (digits !== undefined && (!Number.isInteger(digits) || digits < 4 || digits > 12))
       || !['auto', 'numeric', 'mixed', 'letters'].includes(format)) {
-    throw new Error('Require address, exact sender, subject, timezone-qualified since, optional length 4-12, and format auto/numeric/mixed/letters');
+    throw new Error('Require address, timezone-qualified since, valid optional filters, length 4-12, and format auto/numeric/mixed/letters');
   }
   const seen = new Set();
   const candidates = [];
@@ -76,18 +78,38 @@ export function selectCode(messages, { address, sender, subject, since, digits, 
     if (account && (mail.account_status !== 'identified'
         || mail.forwarding_account?.toLowerCase() !== account.toLowerCase())) continue;
     if ((mail.address || mail.to || '').toLowerCase() !== address.toLowerCase()
-        || senderAddress(mail.sender) !== sender.toLowerCase()
-        || !String(mail.subject || '').toLowerCase().includes(subject.toLowerCase())
+        || (sender !== undefined && senderAddress(mail.sender) !== sender.toLowerCase())
+        || (subject !== undefined && !String(mail.subject || '').toLowerCase().includes(subject.toLowerCase()))
         || !(receivedAt(mail.created_at) >= cutoff)) continue;
     // Prefer plaintext; HTML-only messages use inert text extraction.
     const content = `${mail.subject || ''}\n${mailText(mail)}`;
-    const codes = extractCodes(content, digits, format);
+    const codes = extractCodes(content, digits, format, allowNumericFallback);
     for (const code of codes) candidates.push({ code, mail_id: mail.id, received_at: mail.created_at });
   }
+  return candidates;
+}
+
+function resolveCode(candidates) {
   if (!candidates.length) return { status: 'not_found' };
   if (new Set(candidates.map(item => item.code)).size !== 1) {
     return { status: 'ambiguous', mail_ids: [...new Set(candidates.map(item => item.mail_id))] };
   }
   candidates.sort((a, b) => receivedAt(b.received_at) - receivedAt(a.received_at));
   return { status: 'found', ...candidates[0] };
+}
+
+export function selectCode(messages, options) {
+  // Keep the local reader's strict filters and cross-message ambiguity behavior.
+  if (!options.sender || !options.subject) throw new Error('Require exact sender and subject');
+  return resolveCode(collectCodeCandidates(messages, options));
+}
+
+export function selectLatestCode(messages, options) {
+  const candidates = collectCodeCandidates(messages, options);
+  candidates.sort((a, b) => receivedAt(b.received_at) - receivedAt(a.received_at)
+    || Number(b.mail_id) - Number(a.mail_id));
+  if (!candidates.length) return { status: 'not_found' };
+  // A resent code supersedes older emails, but conflicting codes in the newest
+  // matching email must not be guessed or replaced with an older code.
+  return resolveCode(candidates.filter(item => item.mail_id === candidates[0].mail_id));
 }

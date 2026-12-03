@@ -1,8 +1,8 @@
 param(
     [Parameter(Mandatory=$true)][string]$Account,
-    [Parameter(Mandatory=$true)][string]$Sender,
-    [Parameter(Mandatory=$true)][string]$Subject,
-    [Parameter(Mandatory=$true)][string]$Since,
+    [string]$Sender,
+    [string]$Subject,
+    [string]$Since,
     [ValidateRange(4,12)][int]$Digits,
     [ValidateSet('auto','numeric','mixed','letters')][string]$Format = 'auto',
     [ValidateRange(30,1800)][int]$MaxAgeSeconds = 600
@@ -14,8 +14,10 @@ $entries = @(Import-Clixml -LiteralPath $path | Where-Object {
 })
 if ($entries.Count -ne 1) { throw 'Expected one active token for this account' }
 $headers = @{ Authorization=('Bearer '+[Net.NetworkCredential]::new('', $entries[0].token).Password) }
-$body = @{ account=$entries[0].account; sender=$Sender; subject=$Subject; since=$Since;
-    format=$Format.ToLowerInvariant(); max_age_seconds=$MaxAgeSeconds }
+$body = @{ account=$entries[0].account; format=$Format.ToLowerInvariant(); max_age_seconds=$MaxAgeSeconds }
+foreach ($name in @('Sender','Subject','Since')) {
+    if ($PSBoundParameters.ContainsKey($name)) { $body[$name.ToLowerInvariant()]=$PSBoundParameters[$name] }
+}
 if ($PSBoundParameters.ContainsKey('Digits')) { $body.digits=$Digits }
 try {
     Invoke-RestMethod 'https://codes.aisz.mom/v1/code' -Method POST -Headers $headers -ContentType 'application/json; charset=utf-8' `

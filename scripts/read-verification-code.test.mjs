@@ -27,6 +27,7 @@ test('ignores old messages and other accounts, senders and subjects', () => {
 test('never silently chooses between conflicting codes', () => {
   assert.equal(selectCode([mail, { ...mail, id: 2, text: '654321' }], options).status, 'ambiguous');
   assert.equal(selectCode([{ ...mail, text: '123456 or 654321' }], options).status, 'ambiguous');
+  assert.equal(selectCode([mail, { ...mail, id: 2, text: '654321', created_at: '2026-11-30 08:02:00' }], options).status, 'ambiguous');
 });
 test('does not extract a substring of a longer number', () => {
   assert.equal(selectCode([{ ...mail, text: 'Order 123456789' }], options).status, 'not_found');
@@ -34,6 +35,8 @@ test('does not extract a substring of a longer number', () => {
 test('requires a timezone and explicit account selection', () => {
   assert.throws(() => selectCode([mail], { ...options, since: '2026-11-30T08:00:00' }));
   assert.throws(() => selectCode([mail], { ...options, address: '' }));
+  assert.throws(() => selectCode([mail], { ...options, sender: undefined }));
+  assert.throws(() => selectCode([mail], { ...options, subject: undefined }));
 });
 
 test('auto supports Chinese and English mixed codes and preserves case and zeroes', () => {
