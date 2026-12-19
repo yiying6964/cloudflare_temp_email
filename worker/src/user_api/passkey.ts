@@ -9,7 +9,7 @@ import {
 
 import { Passkey } from '../models';
 import type { PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/server';
-import { isoBase64URL } from '@simplewebauthn/server/helpers';
+import { isoBase64URL, isoUint8Array } from '@simplewebauthn/server/helpers';
 import i18n from '../i18n';
 
 export default {
@@ -62,7 +62,7 @@ export default {
         const options = await generateRegistrationOptions({
             rpName: c.env.TITLE || "Temp Mail",
             rpID: domain,
-            userID: new TextEncoder().encode(user.user_id.toString()),
+            userID: isoUint8Array.fromUTF8String(user.user_id.toString()),
             userName: user.user_email,
             userDisplayName: user.user_email,
             attestationType: 'none',
@@ -98,7 +98,7 @@ export default {
 
         const {
             id: credentialID, publicKey,
-            counter, deviceType, backedUp,
+            counter,
             transports,
         } = registrationInfo.credential;
 
@@ -109,8 +109,8 @@ export default {
             id: credentialID,
             publicKey: base64PublicKey,
             counter,
-            deviceType,
-            backedUp,
+            deviceType: registrationInfo.credentialDeviceType,
+            backedUp: registrationInfo.credentialBackedUp,
             transports,
         };
 

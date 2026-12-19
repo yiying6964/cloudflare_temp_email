@@ -1,5 +1,7 @@
 <script setup>
-import { watch, onMounted, ref, computed } from "vue";
+import { watch, onMounted, onBeforeUnmount, ref, computed } from "vue";
+import { blockRemoteContent } from '../utils/remote-content-policy';
+import ShadowHtmlComponent from './ShadowHtmlComponent.vue';
 import { useMessage } from 'naive-ui'
 import { useScopedI18n } from '@/i18n/app'
 import { useGlobalState } from '../store'
@@ -40,11 +42,12 @@ const page = ref(1)
 const pageSize = ref(20)
 
 const curMail = ref(null);
+const preview = computed(() => blockRemoteContent(curMail.value?.content || '', { privateView: true }).html)
 const showCode = ref(false)
 
 const multiActionMode = ref(false)
-const showMultiActionDelete = ref(false)
-const multiActionDeleteProgress = ref({ percentage: 0, tip: '0/0' })
+let request = 0
+onBeforeUnmount(() => { request++ })
 
 const { t } = useScopedI18n('components.SendBox')
 
@@ -55,10 +58,16 @@ watch([page, pageSize], async ([page, pageSize], [oldPage, oldPageSize]) => {
 })
 
 const refresh = async () => {
+  const current = ++request;
   try {
     const { results, count: totalCount } = await props.fetchMailData(
       pageSize.value, (page.value - 1) * pageSize.value
     );
+    if (current !== request) return;
+    if (!results.length && page.value > 1) {
+      page.value = 1;
+      return;
+    }
     data.value = results.map((item) => {
       try {
         const data = JSON.parse(item.raw);
@@ -77,20 +86,22 @@ const refresh = async () => {
           item.content = data.content[0]?.value;
           item.raw = JSON.stringify(data, null, 2);
         }
-      } catch (error) {
-        console.log(error);
+      } catch {
+        item.is_html = false;
+        item.content = item.raw;
       }
       return item;
     });
-    if (totalCount > 0) {
+    if (page.value === 1 || totalCount > 0) {
       count.value = totalCount;
     }
+    curMail.value = data.value.find(row => row.id === curMail.value?.id) || null;
     if (!isMobile.value && !curMail.value && data.value.length > 0) {
       curMail.value = data.value[0];
     }
   } catch (error) {
+    if (current !== request) return;
     message.error(error.message || "error");
-    console.error(error);
   }
 };
 
@@ -108,9 +119,11 @@ const onSpiltSizeChange = (size) => {
 
 const deleteMail = async () => {
   try {
-    await props.deleteMail(curMail.value.id);
+    const id = curMail.value.id;
+    await props.deleteMail(id);
     message.success(t("success"));
-    curMail.value = null;
+    if (curMail.value?.id === id) curMail.value = null;
+    if (page.value > 1) count.value = Math.max(0, count.value - 1);
     await refresh();
   } catch (error) {
     message.error(error.message || "error");
@@ -149,25 +162,17 @@ const multiActionDeleteMail = async () => {
       message.error(t('pleaseSelectMail'));
       return;
     }
-    multiActionDeleteProgress.value = {
-      percentage: 0,
-      tip: `0/${selectedMails.length}`
-    };
-    for (const [index, mail] of selectedMails.entries()) {
+    for (const mail of selectedMails) {
       await props.deleteMail(mail.id);
-      showMultiActionDelete.value = true;
-      multiActionDeleteProgress.value = {
-        percentage: Math.floor((index + 1) / selectedMails.length * 100),
-        tip: `${index + 1}/${selectedMails.length}`
-      };
+      if (page.value > 1) count.value = Math.max(0, count.value - 1);
     }
     message.success(t("success"));
-    await refresh();
   } catch (error) {
     message.error(error.message || "error");
   } finally {
     loading.value = false;
-    showMultiActionDelete.value = true;
+    multiActionMode.value = false;
+    await refresh();
   }
 }
 
@@ -273,7 +278,7 @@ onMounted(async () => {
             </n-space>
             <pre v-if="showCode" style="margin-top: 10px;">{{ curMail.raw }}</pre>
             <pre v-else-if="!curMail.is_html" style="margin-top: 10px;">{{ curMail.content }}</pre>
-            <div v-else v-html="curMail.content" style="margin-top: 10px;"></div>
+            <ShadowHtmlComponent v-else :html-content="preview" style="margin-top: 10px;" />
           </n-card>
           <n-card :bordered="false" embedded class="mail-item" v-else>
             <n-result status="info" :title="count === 0 ? t('emptySent') : t('pleaseSelectMail')">
@@ -345,7 +350,7 @@ onMounted(async () => {
             </n-space>
             <pre v-if="showCode" style="margin-top: 10px;">{{ curMail.raw }}</pre>
             <pre v-else-if="!curMail.is_html" style="margin-top: 10px;">{{ curMail.content }}</pre>
-            <div v-else v-html="curMail.content" style="margin-top: 10px;"></div>
+            <ShadowHtmlComponent v-else :html-content="preview" style="margin-top: 10px;" />
           </n-card>
         </n-drawer-content>
       </n-drawer>

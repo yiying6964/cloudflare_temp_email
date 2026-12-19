@@ -1,0 +1,200 @@
+<script setup>
+import { computed, nextTick, ref, watch } from 'vue';
+import { ChecklistRound, ChevronLeftRound, ChevronRightRound, CloseRound, ExpandMoreRound,
+    ErrorOutlineRound, InboxOutlined, RefreshRound, SearchRound, ViewListRound, ViewSidebarOutlined } from '@vicons/material';
+import { useScopedI18n } from '@/i18n/app';
+import { useGlobalState } from '@/store';
+import { formatDate } from './inbox-utils';
+import InboxAction from './InboxAction.vue';
+import InboxBatch from './InboxBatch.vue';
+import InboxRow from './InboxRow.vue';
+
+const props = defineProps({ box: { type: Object, required: true }, refreshMenu: Boolean });
+const emit = defineEmits(['reset', 'classic']);
+const { t } = useScopedI18n('views.admin.Inbox');
+const { t: common } = useScopedI18n('components.MailBox');
+const { mailListView, useUTCDate } = useGlobalState();
+const scroller = ref(null);
+const { filters } = props.box;
+const count = computed(() => props.box.overview.count);
+const heading = computed(() => filters.q ? t('results') : t(filters.folder));
+const source = computed(() => props.box.sources.find(item => item.address === filters.account));
+const chips = computed(() => [
+    ...(filters.account ? [['account', source.value?.label || filters.account, '']] : []),
+    ...(filters.folder !== 'all' && filters.q ? [['folder', t(filters.folder), 'all']] : []),
+    ...(filters.address ? [['address', filters.address, '']] : []),
+    ...(filters.days ? [['days', t('days' + filters.days), 0]] : []),
+]);
+const syncLabel = computed(() => props.box.syncing ? t('syncing') : (props.box.lastSync
+    ? t('synced', { time: formatDate(props.box.lastSync, { utc: useUTCDate.value }) }) : ''));
+const range = computed(() => {
+    const start = (filters.page - 1) * filters.limit;
+    return count.value ? `${start + 1}–${start + props.box.rows.length} / ${count.value}` : '0';
+});
+const pageSizes = computed(() => [10, 20, 50, 100].map(size => ({ label: t('pageSize', { size }), key: size })));
+const noChange = computed(() => props.box.busy || props.box.loading || props.box.selecting);
+function jump(value) {
+    const page = Number(value);
+    if (Number.isInteger(page) && page >= 1 && page <= props.box.totalPages && page !== filters.page) {
+        props.box.change({ page });
+    }
+}
+function visibleRow(key) {
+    const nodes = scroller.value?.querySelectorAll('[data-entry]') || [];
+    return Array.from(nodes).find(node => node.dataset.entry === key);
+}
+function reveal(key, focus = false) {
+    const row = visibleRow(key);
+    if (!row || !scroller.value?.clientHeight) return;
+    if (focus) row.querySelector('.body')?.focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'nearest' });
+}
+watch(filters, () => { if (scroller.value) scroller.value.scrollTop = 0; });
+watch(() => props.box.active?.entry_key, async key => {
+    if (!key) return;
+    await nextTick();
+    reveal(key);
+});
+defineExpose({ reveal });
+</script>
+
+<template>
+    <section class="mail-list" :aria-label="t('list')">
+        <InboxBatch v-if="box.selecting" :box="box" />
+        <header v-else class="list-head">
+            <h1 class="ib-truncate">{{ heading }}</h1>
+            <span class="total" aria-live="polite">{{ box.loading && !count ? '…' : count }}</span>
+            <div class="controls">
+                <InboxAction :icon="ChecklistRound" :label="common('multiAction')" :disabled="noChange || !count"
+                    @click="box.selecting = true" />
+                <InboxAction v-if="!box.compact" :icon="box.split ? ViewListRound : ViewSidebarOutlined"
+                    :label="t(box.split ? 'listMode' : 'splitMode')" :disabled="box.busy"
+                    @click="mailListView = !mailListView" />
+                <span class="vline" />
+                <InboxAction :icon="RefreshRound" :label="common('refresh')" :disabled="noChange || box.syncing"
+                    :class="{ spinning: box.syncing }" @click="box.refresh" />
+                <n-popover v-if="refreshMenu" trigger="click" :show-arrow="false" placement="bottom-end" :width="245">
+                    <template #trigger>
+                        <InboxAction :icon="ExpandMoreRound" :label="t('refreshOptions')" class="refresh-options"
+                            :class="{ on: box.autoRefresh }" />
+                    </template>
+                    <n-flex vertical>
+                        <n-flex align="center" justify="space-between">
+                            <span>{{ common('autoRefresh') }}</span>
+                            <n-switch v-model:value="box.autoRefresh" :aria-label="common('autoRefresh')" size="small" />
+                        </n-flex>
+                        <n-text depth="3" style="font-size: 12px;">{{ t('autoHint') }}</n-text>
+                        <n-text v-if="syncLabel" depth="3" style="font-size: 12px;">{{ syncLabel }}</n-text>
+                    </n-flex>
+                </n-popover>
+            </div>
+        </header>
+        <div class="chips" v-if="chips.length" :aria-label="t('activeFilters')">
+            <button v-for="[key, label, reset] in chips" :key="key" :title="key === 'account' ? filters.account : label"
+                :aria-label="t('reset') + ': ' + label" :disabled="box.busy" type="button" @click="box.change({ [key]: reset })">
+                <span class="ib-truncate">{{ label }}</span> <n-icon :component="CloseRound" />
+            </button>
+        </div>
+        <div v-if="box.loadFailed" class="notice failure" role="alert">
+            <n-icon :component="ErrorOutlineRound" />
+            <span>{{ t('failed') }}</span>
+            <button class="ib-inline" type="button" :disabled="noChange" @click="box.refresh">{{ t('retry') }}</button>
+            <button class="ib-inline" type="button" @click="emit('classic')">{{ t('classic') }}</button>
+        </div>
+        <div v-else-if="box.newMail" class="notice">
+            <button type="button" class="ib-inline" :disabled="noChange" @click="box.refresh">{{ t('fresh') }}</button>
+        </div>
+        <div v-else-if="box.overview.pending" class="notice" role="status">
+            <span>{{ t(box.syncing ? 'indexing' : 'pending', { count: box.overview.pending }) }}</span>
+            <button v-if="!box.syncing" type="button" class="ib-inline" :disabled="noChange" @click="box.refresh">{{ t('resume') }}</button>
+        </div>
+        <div class="scroll" ref="scroller" :aria-busy="box.loading">
+            <ul v-if="box.rows.length">
+                <InboxRow v-for="row in box.rows" :key="row.entry_key" :row="row"
+                    :active="row.entry_key === box.active?.entry_key" :unread="box.readEnabled && !!row.is_unread"
+                    :selecting="box.selecting" :checked="box.selected.includes(row.entry_key)" :busy="box.busy"
+                    @toggle="box.toggleSelection(row)" @open="box.open(row)"
+                    @star="box.runAction(row.starred ? 'unstar' : 'star', [row])" />
+            </ul>
+            <div v-else-if="box.loading || (box.syncing && box.overview.pending)" aria-hidden="true">
+                <div class="placeholder" v-for="index in 5" :key="index">
+                    <span class="ib-skeleton" /><span class="ib-skeleton" /><span class="ib-skeleton" /><span class="ib-skeleton" />
+                </div>
+            </div>
+            <div v-else-if="!box.loadFailed" class="empty">
+                <n-icon :component="box.isFiltered ? SearchRound : InboxOutlined" />
+                <strong>{{ t(box.isFiltered ? 'none' : 'noMail') }}</strong>
+                <span v-if="!box.isFiltered" class="ib-hint">{{ t('noMailHint') }}</span>
+                <button v-else class="ib-inline" type="button" @click="emit('reset')">{{ t('reset') }}</button>
+            </div>
+        </div>
+        <footer class="paging">
+            <n-dropdown trigger="click" placement="top-start" :options="pageSizes" @select="limit => box.change({ limit })">
+                <button type="button" class="range" :disabled="noChange" :title="t('pageSize', { size: filters.limit })"
+                    :aria-label="t('perPage') + ': ' + filters.limit + ', ' + range">
+                    {{ range }} <n-icon :component="ExpandMoreRound" />
+                </button>
+            </n-dropdown>
+            <InboxAction :icon="ChevronLeftRound" :label="t('previousPage')" :disabled="noChange || filters.page <= 1"
+                @click="jump(filters.page - 1)" />
+            <label :title="t('pageStatus', { page: filters.page, pages: box.totalPages })">
+                <input type="text" inputmode="numeric" :aria-label="t('jump')" :value="filters.page" :disabled="noChange || box.totalPages === 1"
+                    :size="Math.max(1, String(box.totalPages).length)" maxlength="7" @focus="$event.target.select()"
+                    @keydown.enter="$event.target.blur()" @change="jump($event.target.value); $event.target.value = filters.page" />
+                <span>/ {{ box.totalPages }}</span>
+            </label>
+            <InboxAction :icon="ChevronRightRound" :label="t('nextPage')" :disabled="noChange || filters.page >= box.totalPages"
+                @click="jump(filters.page + 1)" />
+        </footer>
+    </section>
+</template>
+
+<style scoped>
+.mail-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); container: inbox-list / inline-size; }
+.list-head, .controls, .paging, .range, .notice, .chips, .chips button { display: flex; align-items: center; }
+.list-head { padding: 0 14px 0 21px; min-height: 60px; gap: 9px; border-bottom: 1px solid var(--line); }
+h1 { font-size: 18px; font-weight: 650; letter-spacing: -.35px; margin: 0; line-height: 1.4; }
+.total { font-size: 13px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.controls { margin-inline-start: auto; }
+.controls .ib-icon { color: var(--muted); }
+.vline { width: 1px; height: 16px; margin: 0 5px; background: var(--line); }
+.refresh-options.ib-icon { position: relative; width: 22px; margin-inline-start: -3px; font-size: 17px; }
+.on::after { content: ''; position: absolute; top: 5px; right: 1px; height: 6px; width: 6px; border-radius: 50%; background: var(--dot); }
+.spinning :deep(.n-icon) { animation: ib-rotate 1s linear infinite; }
+@keyframes ib-rotate { to { transform: rotate(360deg); } }
+.scroll { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+ul { padding: 0; margin: 0; list-style: none; }
+.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 18px; text-align: center; min-height: min(100%, 400px); }
+.empty .n-icon { color: var(--muted); font-size: 32px; margin-bottom: 4px; }
+.empty strong { font-weight: 550; font-size: 15px; }
+.placeholder { display: grid; padding: 20px 18px; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; border-bottom: 1px solid var(--line); }
+.placeholder span:first-child { width: 36px; height: 36px; border-radius: 50%; grid-row: 1 / 4; }
+.placeholder span:not(:first-child) { height: 14px; width: 95%; }
+.placeholder span:nth-child(2) { width: 42%; }
+.placeholder span:nth-child(4) { width: 72%; }
+.notice, .chips { flex-wrap: wrap; padding: 10px 18px; gap: 6px; font-size: 12px; background: var(--subtle); color: var(--muted); border-bottom: 1px solid var(--line); }
+.notice { justify-content: center; }
+.failure { color: var(--danger); }
+.chips { background: var(--surface); }
+.chips button { max-width: 100%; gap: 5px; border-radius: 6px; background: var(--active); color: var(--accent); padding: 5px 8px; }
+.chips button:hover { background: var(--hover); }
+.chips .n-icon { font-size: 15px; }
+.paging { flex: none; padding: 0 12px 0 17px; min-height: 52px; color: var(--muted); border-top: 1px solid var(--line);
+    font-size: 13px; font-variant-numeric: tabular-nums; gap: 4px; }
+.range { min-width: 0; margin-inline-end: auto; padding: 6px; gap: 3px; border-radius: 6px; white-space: nowrap; }
+.range:hover { color: var(--accent); background: var(--hover); }
+.range .n-icon { font-size: 16px; }
+.paging label { display: flex; align-items: center; gap: 6px; }
+.paging input { text-align: center; border: 1px solid var(--line); color: var(--text); background: var(--surface);
+    border-radius: 6px; min-width: 30px; max-width: 75px; height: 28px; padding: 0 4px; font: inherit; }
+.paging input:disabled { border-color: transparent; }
+@media (max-width: 900px) {
+    .mail-list { border: none; }
+    .paging { padding-bottom: env(safe-area-inset-bottom); }
+}
+@media (max-width: 640px) {
+    .list-head { min-height: 53px; padding-inline: 16px 8px; }
+    .paging { padding-inline: 10px; }
+    h1 { font-size: 17px; }
+}
+</style>

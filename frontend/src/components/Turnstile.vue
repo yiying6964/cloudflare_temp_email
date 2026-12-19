@@ -1,5 +1,6 @@
 <script setup>
-import { ref, watch } from "vue";
+import { ref, watch, onBeforeUnmount, nextTick } from "vue";
+import { loadTurnstile } from '@/utils/turnstile'
 import { useScopedI18n } from '@/i18n/app'
 import { useGlobalState } from '../store'
 import { getTurnstileLocale } from '../i18n/locale-registry'
@@ -10,57 +11,47 @@ const cfToken = defineModel('value')
 
 const { locale, t } = useScopedI18n('components.Turnstile')
 
-const containerId = `cf-turnstile-${Math.random().toString(36).slice(2, 9)}`
-const cfTurnstileId = ref("")
+const container = ref(null)
 const turnstileLoading = ref(false)
-let turnstileRenderQueue = Promise.resolve()
+const failed = ref(false)
+let widget
+let generation = 0
 
 const refresh = () => rerenderTurnstile()
 defineExpose({ refresh })
 
-const rerenderTurnstile = () => {
-    cfToken.value = "";
-    turnstileRenderQueue = turnstileRenderQueue
-        .catch(() => { })
-        .then(() => checkCfTurnstile(true))
-    turnstileRenderQueue.catch(() => { })
-    return turnstileRenderQueue
+function dispose() {
+    generation++
+    if (widget != null) window.turnstile?.remove(widget)
+    widget = undefined
 }
+onBeforeUnmount(dispose)
 
-const checkCfTurnstile = async (remove) => {
-    if (!openSettings.value.cfTurnstileSiteKey) return;
-    turnstileLoading.value = true;
+async function rerenderTurnstile() {
+    dispose()
+    const current = generation
+    cfToken.value = ""
+    failed.value = false
+    const sitekey = openSettings.value.cfTurnstileSiteKey
+    turnstileLoading.value = !!sitekey
+    if (!sitekey) return
     try {
-        let container = document.getElementById(containerId);
-        let count = 100;
-        while (!container && count-- > 0) {
-            container = document.getElementById(containerId);
-            await new Promise(r => setTimeout(r, 10));
-        }
-        count = 100;
-        while (!window.turnstile && count-- > 0) {
-            await new Promise(r => setTimeout(r, 10));
-        }
-        if (remove && cfTurnstileId.value) {
-            window.turnstile.remove(cfTurnstileId.value);
-        }
-        // Cloudflare documents sitekey/theme/language as render-time options and
-        // exposes remove()/render() for widget lifecycle updates, so recreate the
-        // widget when any of those inputs change:
-        // https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/
-        cfTurnstileId.value = window.turnstile.render(
-            `#${containerId}`,
-            {
-                sitekey: openSettings.value.cfTurnstileSiteKey,
-                language: getTurnstileLocale(isSupportedLocale(locale.value) ? locale.value : DEFAULT_LOCALE),
-                theme: isDark.value ? 'dark' : 'light',
-                callback: function (token) {
-                    cfToken.value = token;
-                },
-            }
-        );
+        await nextTick()
+        if (current !== generation || !container.value) return
+        const service = await loadTurnstile()
+        if (current !== generation || !container.value) return
+        const assign = token => { if (current === generation) cfToken.value = token }
+        widget = service.render(container.value, {
+            sitekey,
+            language: getTurnstileLocale(isSupportedLocale(locale.value) ? locale.value : DEFAULT_LOCALE),
+            theme: isDark.value ? 'dark' : 'light',
+            callback: assign,
+            'expired-callback': () => assign(''),
+        })
+    } catch {
+        if (current === generation) failed.value = true
     } finally {
-        turnstileLoading.value = false;
+        if (current === generation) turnstileLoading.value = false
     }
 }
 
@@ -72,7 +63,8 @@ watch([isDark, locale, () => openSettings.value.cfTurnstileSiteKey], rerenderTur
         <n-spin description="loading..." :show="turnstileLoading">
             <n-form-item-row>
                 <n-flex vertical>
-                    <div :id="containerId"></div>
+                    <div ref="container"></div>
+                    <n-text v-if="failed" type="error" role="alert">{{ t('failed') }}</n-text>
                     <n-button text @click="rerenderTurnstile">
                         {{ t('refresh') }}
                     </n-button>

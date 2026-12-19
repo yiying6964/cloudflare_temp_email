@@ -5,7 +5,7 @@ import { useScopedI18n } from '@/i18n/app'
 import { useGlobalState } from '../store'
 import { CloudDownloadRound, ArrowBackIosNewFilled, ArrowForwardIosFilled, InboxRound } from '@vicons/material'
 import { useIsMobile } from '../utils/composables'
-import { processItem } from '../utils/email-parser'
+import { processItem, releaseAttachments } from '../utils/email-parser'
 import { buildReplyModel, buildForwardModel } from '../utils/mail-actions'
 import MailContentRenderer from "./MailContentRenderer.vue";
 import MailSummary from "./MailSummary.vue";
@@ -101,17 +101,18 @@ const data = computed(() => {
   if (!localFilterKeyword.value || localFilterKeyword.value.trim() === '') {
     return rawData.value;
   }
-  const keyword = localFilterKeyword.value.toLowerCase();
+  const keyword = localFilterKeyword.value.trim().toLowerCase();
   return rawData.value.filter(mail => {
-    // Search in subject, text, message fields
     const searchFields = [
+      mail.source || '',
+      mail.address || '',
       mail.account_label || '',
       mail.forwarding_account || '',
       mail.subject || '',
       mail.text || '',
       mail.message || ''
-    ].map(field => field.toLowerCase());
-    return searchFields.some(field => field.includes(keyword));
+    ];
+    return searchFields.some(field => String(field).toLowerCase().includes(keyword));
   });
 })
 
@@ -181,6 +182,9 @@ const nextMail = async () => {
 }
 
 const curMail = ref(null);
+watch(data, rows => {
+  if (curMail.value && !rows.some(row => row.id === curMail.value.id)) curMail.value = null;
+});
 const mailTranslation = ref(null);
 watch([() => curMail.value?.id, isMobile], () => { mailTranslation.value = null; });
 
@@ -198,11 +202,11 @@ const setupAutoRefresh = async (autoRefresh) => {
   if (autoRefresh) {
     clearInterval(timer.value);
     timer.value = setInterval(async () => {
-      if (loading.value) return;
+      if (document.hidden || loading.value || requestedPage || multiActionMode.value || page.value !== 1) return;
       autoRefreshInterval.value--;
       if (autoRefreshInterval.value <= 0) {
         autoRefreshInterval.value = configAutoRefreshInterval.value;
-        await backFirstPageAndRefresh();
+        await refresh();
       }
     }, 1000)
   } else {
@@ -217,44 +221,49 @@ watch(autoRefresh, async (autoRefresh, old) => {
 
 let loadedPage = { page: page.value, pageSize: pageSize.value }
 let requestedPage = null
+let disposed = false
 watch([page, pageSize], async ([page, pageSize]) => {
   if (requestedPage?.page === page && requestedPage.pageSize === pageSize) return
-  if (loadedPage.page !== page || loadedPage.pageSize !== pageSize) {
+  if (requestedPage || loadedPage.page !== page || loadedPage.pageSize !== pageSize) {
     await refresh();
   }
 })
 
 const refresh = async () => {
+  if (disposed) return false;
   const pagination = { page: page.value, pageSize: pageSize.value }
   requestedPage = pagination
   try {
     const { results, count: totalCount } = await props.fetchMailData(
       pagination.pageSize, (pagination.page - 1) * pagination.pageSize
     );
-    loading.value = true;
-    rawData.value = await Promise.all(results.map(async (item) => {
-      item.checked = false;
-      return await processItem(item);
-    }));
+    if (requestedPage !== pagination) return false;
+    const rows = await Promise.all(results.map(item => processItem({ ...item, checked: false })));
+    if (requestedPage !== pagination) {
+      rows.forEach(releaseAttachments);
+      return false;
+    }
+    const selected = curMail.value;
+    rawData.value.forEach(releaseAttachments);
+    rawData.value = rows;
     loadedPage = pagination
-    if (totalCount > 0) {
+    if (pagination.page === 1 || totalCount > 0) {
       count.value = totalCount;
     }
-    curMail.value = null;
-    if (!isMobile.value && !mailListView.value && data.value.length > 0) {
+    curMail.value = data.value.find(row => row.id === selected?.id && row.message_id === selected?.message_id) || null;
+    if (!curMail.value && !isMobile.value && !mailListView.value && data.value.length > 0) {
       curMail.value = data.value[0];
     }
     return true
   } catch (error) {
+    if (requestedPage !== pagination) return false;
     message.error(error.message || "error");
-    console.error(error);
     if (requestedPage === pagination && page.value === pagination.page && pageSize.value === pagination.pageSize) {
       page.value = loadedPage.page
       pageSize.value = loadedPage.pageSize
     }
   } finally {
     if (requestedPage === pagination) requestedPage = null
-    loading.value = false;
   }
 };
 
@@ -282,11 +291,14 @@ const mailItemClass = (row) => {
 };
 
 const deleteMail = async () => {
+  if (!curMail.value) return;
+  const target = curMail.value;
   try {
-    await props.deleteMail(curMail.value.id);
+    await props.deleteMail(target.id);
+    if (disposed) return;
     message.success(t("success"));
-    curMail.value = null;
-    await refresh();
+    if (curMail.value === target) curMail.value = null;
+    await refreshAfterDelete(1);
   } catch (error) {
     message.error(error.message || "error");
   }
@@ -330,6 +342,12 @@ const multiActionSelectAll = (checked) => {
   });
 }
 
+const refreshAfterDelete = async (removed) => {
+  count.value = Math.max(0, count.value - removed);
+  page.value = Math.min(page.value, Math.max(1, Math.ceil(count.value / pageSize.value)));
+  await refresh();
+};
+
 const multiActionDeleteMail = async () => {
   const deletedIds = new Set()
   try {
@@ -353,8 +371,9 @@ const multiActionDeleteMail = async () => {
     }
     showMultiActionDelete.value = true;
     message.success(t("success"));
-    await refresh();
+    await refreshAfterDelete(deletedIds.size);
   } catch (error) {
+    rawData.value.filter(mail => deletedIds.has(mail.id)).forEach(releaseAttachments);
     rawData.value = rawData.value.filter(mail => !deletedIds.has(mail.id))
     count.value = Math.max(0, count.value - deletedIds.size)
     if (deletedIds.has(curMail.value?.id)) curMail.value = null
@@ -372,14 +391,16 @@ const multiActionDownload = async () => {
       message.error(t('pleaseSelectMail'));
       return;
     }
-    const JSZipModlue = await import('jszip');
-    const JSZip = JSZipModlue.default;
+    const { default: JSZip } = await import('jszip');
     const zip = new JSZip();
     for (const mail of selectedMails) {
       zip.file(`${mail.id}.eml`, mail.raw);
     }
+    const blob = await zip.generateAsync({ type: "blob" });
+    if (disposed) return;
+    releaseZip();
     multiActionDownloadZip.value = {
-      url: URL.createObjectURL(await zip.generateAsync({ type: "blob" })),
+      url: URL.createObjectURL(blob),
       filename: `mails-${new Date().toISOString().replace(/:/g, '-')}.zip`
     }
     showMultiActionDownload.value = true;
@@ -394,7 +415,17 @@ onMounted(async () => {
   await refresh();
 });
 
+const releaseZip = () => {
+  if (multiActionDownloadZip.value.url) URL.revokeObjectURL(multiActionDownloadZip.value.url);
+  multiActionDownloadZip.value = {};
+};
+watch(showMultiActionDownload, visible => { if (!visible) releaseZip(); });
+
 onBeforeUnmount(() => {
+  disposed = true;
+  requestedPage = null;
+  rawData.value.forEach(releaseAttachments);
+  releaseZip();
   clearInterval(timer.value)
 })
 </script>

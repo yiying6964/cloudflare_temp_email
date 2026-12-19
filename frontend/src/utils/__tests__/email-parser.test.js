@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { processItem } from '../email-parser';
+import { processItem, releaseAttachments } from '../email-parser';
 
 vi.mock('mail-parser-wasm', () => ({
     parse_message: () => { throw new Error('Exercise the PostalMime fallback'); },
@@ -14,6 +14,32 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('PostalMime fallback', () => {
+    it('resolves bracketed, overlapping and URL-encoded CIDs once, then releases each file', async () => {
+        const part = cid => [
+            '--part', 'Content-Type: image/png', 'Content-ID: <' + cid + '>', 'Content-Disposition: inline', '', 'data',
+        ];
+        const raw = ['Content-Type: multipart/related; boundary="part"', '',
+            '--part', 'Content-Type: text/html; charset=utf-8', '',
+            '<img src="cid:a"><img src="cid:ab"><img src="CID:user%40example.org"><img src="cid:absent">',
+            ...part('a'), ...part('ab'), ...part('user@example.org'), '--part--'].join('\r\n');
+        let serial = 0;
+        URL.createObjectURL.mockImplementation(() => 'blob:inline-' + ++serial);
+        const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+        const message = await processItem({ id: 8, raw }, { preferPostalMime: true });
+        expect(message.message).toContain('<img src="blob:inline-1"><img src="blob:inline-2"><img src="blob:inline-3"><img src="cid:absent">');
+        expect(message.hasHtml).toBe(true);
+        releaseAttachments(message);
+        expect(revoke.mock.calls.flat()).toEqual(['blob:inline-1', 'blob:inline-2', 'blob:inline-3']);
+    });
+    it('does not expose a raw MIME attachment as a private message body', async () => {
+        const raw = ['Content-Type: application/octet-stream; name="only.bin"',
+            'Content-Disposition: attachment; filename="only.bin"', 'Content-Transfer-Encoding: base64', '', 'AQID'].join('\r\n');
+        const message = await processItem({ id: 9, raw }, { preferPostalMime: true });
+        expect(message.message).toBe('');
+        expect(message.subject).toBe('');
+        expect(message.hasHtml).toBe(false);
+        expect(message.attachments).toHaveLength(1);
+    });
     it.each([
         ['From: Sender <first@example.com>', 'Sender <first@example.com>'],
         ['From: first@example.com', 'first@example.com'],

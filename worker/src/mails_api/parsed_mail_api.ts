@@ -3,6 +3,7 @@ import { Context } from 'hono'
 import { handleMailListQuery, updateAddressUpdatedAt } from '../common'
 import { commonParseMail } from '../utils/mail_parser'
 import { resolveRawEmailRow } from '../gzip'
+import type { RawMailRow } from '../models'
 import { identifyForwardingAccount } from '../utils/forwarding_account';
 import { annotateMailList, loadForwardingAccounts } from '../utils/forwarding_account_store';
 
@@ -46,7 +47,7 @@ const getParsedMail = async (c: Context<HonoCustomType>) => {
     const { mail_id } = c.req.param();
     const row = await c.env.DB.prepare(
         `SELECT * FROM raw_mails where id = ? and address = ?`
-    ).bind(mail_id, address).first();
+    ).bind(mail_id, address).first<RawMailRow>();
     if (!row) return c.json(null);
     const resolved = await resolveRawEmailRow(row);
     return c.json(await toParsedMailRow({ ...resolved,

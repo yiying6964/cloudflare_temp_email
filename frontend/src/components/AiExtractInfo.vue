@@ -4,6 +4,7 @@ import { useScopedI18n } from '@/i18n/app';
 import { ContentCopyOutlined, LinkRound, CodeRound } from '@vicons/material';
 import { useMessage } from 'naive-ui';
 import { useGlobalState } from '../store';
+import { isWebLink } from '../utils/mail-link';
 
 const message = useMessage();
 const { isDark } = useGlobalState();
@@ -79,9 +80,7 @@ const typeIcon = computed(() => {
   return iconMap[aiExtract.value.type] || null;
 });
 
-const isLink = computed(() => {
-  return aiExtract.value && aiExtract.value.type !== 'auth_code';
-});
+const isLink = computed(() => aiExtract.value?.type !== 'auth_code' && isWebLink(aiExtract.value?.result));
 
 const displayText = computed(() => {
   if (!aiExtract.value) return '';
@@ -104,7 +103,7 @@ const copyToClipboard = async () => {
 
 const openLink = () => {
   if (isLink.value && aiExtract.value.result) {
-    window.open(aiExtract.value.result, '_blank');
+    window.open(aiExtract.value.result, '_blank', 'noopener,noreferrer');
   }
 };
 </script>

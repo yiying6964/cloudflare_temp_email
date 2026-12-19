@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify';
+import { isWebLink } from './mail-link';
 
 // 1x1 transparent GIF, substituted for blocked remote images.
 const TRANSPARENT_PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBTAA7';
@@ -18,6 +19,21 @@ const FORBIDDEN = [
     'base', 'meta', 'script', 'link', 'iframe', 'frame', 'frameset',
     'object', 'embed', 'noscript', 'template', 'portal',
 ];
+const PRIVATE_FORBIDDEN = [...FORBIDDEN, 'form', 'input', 'textarea', 'select', 'button'];
+
+function protectPrivateLinks(node) {
+    if (!NAVIGATION_HREF_ELEMENTS.has(node.tagName)) return;
+    const href = node.getAttribute('href')?.trim();
+    if (!href) return;
+    if (isWebLink(href)) {
+        node.setAttribute('target', '_blank');
+        node.setAttribute('rel', 'noopener noreferrer');
+    } else if (!/^(?:mailto:|tel:|#)/i.test(href)) {
+        // Relative paths and inline attachments must not navigate the admin origin.
+        node.removeAttribute('href');
+        node.removeAttribute('target');
+    }
+}
 
 // DOMPurify's default scheme list has no blob:, but email-parser.js rewrites
 // cid: attachments into blob: URLs -- without this every inline image would be
@@ -222,28 +238,30 @@ function getPurifier() {
  * cleaner never saw.
  *
  * @param {string} html
- * @param {{ allowRemoteImages?: boolean }} [options]
+ * @param {{ allowRemoteImages?: boolean, privateView?: boolean }} [options]
  * @returns {{ html: string, blocked: number }} blocked counts the references removed
  */
-export function blockRemoteContent(html, { allowRemoteImages = false } = {}) {
+export function blockRemoteContent(html, { allowRemoteImages = false, privateView = false } = {}) {
     if (!html || typeof html !== 'string') {
         return { html: html || '', blocked: 0 };
     }
 
     blockedCount = 0;
     const mailPurifier = allowRemoteImages ? getPreviewPurifier() : getPurifier();
-    const sanitised = mailPurifier.sanitize(html, {
-        FORBID_TAGS: FORBIDDEN,
-        // Mail layout leans on <style> blocks, so they are kept and their
-        // url() references filtered instead of dropping the tag wholesale.
-        // FORCE_BODY is what makes a leading <style> survive: without it the
-        // parser hoists it into <head> and DOMPurify discards it.
-        ADD_TAGS: ['style'],
-        ...(allowRemoteImages ? { ADD_ATTR: ['target'] } : {}),
-        FORCE_BODY: true,
-        ALLOWED_URI_REGEXP,
-        ALLOW_DATA_ATTR: true,
-    });
-
-    return { html: sanitised, blocked: blockedCount };
+    if (privateView) mailPurifier.addHook('afterSanitizeAttributes', protectPrivateLinks);
+    try {
+        const sanitised = mailPurifier.sanitize(html, {
+            FORBID_TAGS: privateView ? PRIVATE_FORBIDDEN : FORBIDDEN,
+            ...(privateView ? { FORBID_ATTR: ['ping', 'download', 'accesskey', 'autofocus'] } : {}),
+            // Preserve leading style blocks for layout; the hooks above filter CSS fetches.
+            ADD_TAGS: ['style'],
+            ...(allowRemoteImages ? { ADD_ATTR: ['target'] } : {}),
+            FORCE_BODY: true,
+            ALLOWED_URI_REGEXP,
+            ALLOW_DATA_ATTR: true,
+        });
+        return { html: sanitised, blocked: blockedCount };
+    } finally {
+        if (privateView) mailPurifier.removeHook('afterSanitizeAttributes', protectPrivateLinks);
+    }
 }

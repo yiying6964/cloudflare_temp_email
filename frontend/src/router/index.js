@@ -1,11 +1,9 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import Index from '../views/Index.vue'
-import User from '../views/User.vue'
-import UserOauth2Callback from '../views/user/UserOauth2Callback.vue'
-import i18n from '../i18n'
+import i18n, { ensureLocale } from '../i18n'
 import { useGlobalState } from '../store'
 import {
     DEFAULT_LOCALE,
+    SUPPORTED_LOCALES,
     getBrowserLocales,
     getPreferredLocale,
     replaceLocaleInFullPath,
@@ -13,38 +11,34 @@ import {
 } from '../i18n/utils'
 
 const { jwt, preferredLocale } = useGlobalState()
+const localePrefix = `/:lang(${SUPPORTED_LOCALES.join('|')})?`
 
 const router = createRouter({
     history: createWebHistory(),
     routes: [
         {
-            path: '/',
-            alias: '/:lang/',
-            component: Index
+            path: localePrefix,
+            component: () => import('../views/Index.vue')
         },
         {
-            path: '/user',
-            alias: '/:lang/user',
-            component: User
+            path: `${localePrefix}/user`,
+            component: () => import('../views/User.vue')
         },
         {
-            path: '/redeem',
-            alias: '/:lang/redeem',
+            path: `${localePrefix}/redeem`,
             component: () => import('../views/Redeem.vue')
         },
         {
-            path: '/user/oauth2/callback',
-            alias: '/:lang/user/oauth2/callback',
-            component: UserOauth2Callback
+            path: `${localePrefix}/user/oauth2/callback`,
+            component: () => import('../views/user/UserOauth2Callback.vue')
         },
         {
-            path: '/admin',
-            alias: '/:lang/admin',
-            component: () => import('../views/Admin.vue')
+            name: 'admin',
+            path: `${localePrefix}/admin`,
+            component: () => import('../views/admin/AdminEntry.vue')
         },
         {
-            path: '/telegram_mail',
-            alias: '/:lang/telegram_mail',
+            path: `${localePrefix}/telegram_mail`,
             component: () => import('../views/telegram/Mail.vue')
         },
         {
@@ -55,10 +49,9 @@ const router = createRouter({
     ]
 });
 
-router.beforeEach((to, from, next) => {
+router.beforeEach(async (to, from, next) => {
     const routeLocale = resolveSupportedLocale(to.path.split('/')[1])
     const resolvedLocale = routeLocale || DEFAULT_LOCALE
-    i18n.global.locale.value = resolvedLocale
 
     if (routeLocale) {
         preferredLocale.value = routeLocale
@@ -93,7 +86,12 @@ router.beforeEach((to, from, next) => {
         return next(replaceLocaleInFullPath(to.fullPath, DEFAULT_LOCALE))
     }
 
+    await ensureLocale(resolvedLocale)
     next()
 });
+
+router.afterEach((to, from, failure) => {
+    if (!failure) i18n.global.locale.value = resolveSupportedLocale(to.params.lang) || DEFAULT_LOCALE
+})
 
 export default router

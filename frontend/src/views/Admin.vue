@@ -33,7 +33,7 @@ import AiExtractSettings from './admin/AiExtractSettings.vue';
 import RedeemCodes from './admin/RedeemCodes.vue';
 
 const {
-  adminAuth, showAdminAuth, adminTab, loading,
+  adminAuth, showAdminAuth, adminTab, adminMailSubTab, loading,
   globalTabplacement, showAdminPage, userSettings,
   openSettings, showUserSystem
 } = useGlobalState()
@@ -74,6 +74,7 @@ const handleLogout = async () => {
   // 重置管理员相关状态
   showAdminAuth.value = false;
   adminTab.value = 'account';
+  adminMailSubTab.value = 'mails';
   // 显示成功提示并跳转
   message.success(t('logoutSuccess'));
   await router.push(getRouterPathWithLang('/', locale.value));
@@ -102,7 +103,7 @@ onMounted(async () => {
   // make sure openSettings is fetched for turnstile check
   if (!openSettings.value.fetched) await api.getOpenSettings(message);
   // make sure user_id is fetched
-  if (!userSettings.value.user_id) await api.getUserSettings(message);
+  if (!userSettings.value.fetched) await api.getUserSettings(message);
 })
 </script>
 
@@ -178,7 +179,7 @@ onMounted(async () => {
         </n-tabs>
       </n-tab-pane>
       <n-tab-pane name="mails" :tab="t('mails')">
-        <n-tabs key="mails-tabs" type="bar" justify-content="center" animated>
+        <n-tabs key="mails-tabs" v-model:value="adminMailSubTab" type="bar" justify-content="center" animated>
           <n-tab-pane name="mails" :tab="t('mails')">
             <Mails />
           </n-tab-pane>

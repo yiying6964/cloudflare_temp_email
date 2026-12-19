@@ -1,5 +1,5 @@
 <script setup>
-import { ref, h, computed, onMounted } from 'vue'
+import { ref, h, computed } from 'vue'
 import { useScopedI18n } from '@/i18n/app'
 import { useHead } from '@unhead/vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
@@ -20,11 +20,10 @@ import Turnstile from '../components/Turnstile.vue'
 import { NButton, NIcon } from 'naive-ui'
 
 const message = useMessage()
-const notification = useNotification()
 
 const {
     toggleDark, isDark, isTelegram, showAdminPage, showUserSystem,
-    showAuth, auth, loading, openSettings, preferredLocale, userSettings
+    showAuth, auth, loading, openSettings, preferredLocale
 } = useGlobalState()
 const route = useRoute()
 const router = useRouter()
@@ -39,16 +38,18 @@ const menuValue = computed(() => {
 
 const cfToken = ref('')
 const turnstileRef = ref(null)
+const sitePassword = ref('')
 
 const authFunc = async () => {
     try {
         await api.fetch('/open_api/site_login', {
             method: 'POST',
             body: JSON.stringify({
-                password: await hashPassword(auth.value),
+                password: await hashPassword(sitePassword.value),
                 cf_token: cfToken.value
             })
         });
+        auth.value = sitePassword.value
         location.reload()
     } catch (error) {
         message.error(error.message || "error");
@@ -165,7 +166,7 @@ const menuOptions = computed(() => [
                 }
             },
             {
-                default: () => t('admin'),
+                default: () => openSettings.value.enablePrivateInbox ? t('unifiedInbox') : t('admin'),
                 icon: () => h(NIcon, { component: AdminPanelSettingsFilled }),
             }
         ),
@@ -238,11 +239,6 @@ const logoClick = async () => {
     }
 }
 
-onMounted(async () => {
-    await api.getOpenSettings(message, notification);
-    // make sure user_id is fetched
-    if (showUserSystem.value && !userSettings.value.user_id) await api.getUserSettings(message);
-});
 </script>
 
 <template>
@@ -319,7 +315,7 @@ onMounted(async () => {
         <n-modal v-model:show="showAuth" :closable="false" :closeOnEsc="false" :maskClosable="false" preset="dialog"
             :title="t('accessHeader')">
             <p>{{ t('accessTip') }}</p>
-            <n-input v-model:value="auth" type="password" show-password-on="click" @keyup.enter="authFunc" />
+            <n-input v-model:value="sitePassword" type="password" show-password-on="click" @keyup.enter="authFunc" />
             <Turnstile ref="turnstileRef" v-if="openSettings.enableGlobalTurnstileCheck" v-model:value="cfToken" />
             <template #action>
                 <n-button :loading="loading" @click="authFunc" type="primary">

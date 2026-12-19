@@ -1,6 +1,7 @@
 import { Context } from "hono";
 import { handleMailListQuery } from "../common";
 import { resolveRawEmailRow } from "../gzip";
+import type { RawMailRow } from "../models";
 import { identifyForwardingAccount } from '../utils/forwarding_account';
 import { annotateMailList, loadForwardingAccounts } from '../utils/forwarding_account_store';
 
@@ -31,7 +32,7 @@ export default {
         const { id } = c.req.param();
         const result = await c.env.DB.prepare(
             `SELECT * FROM raw_mails WHERE id = ?`
-        ).bind(id).first();
+        ).bind(id).first<RawMailRow>();
         if (!result) return c.json(null);
         const row = await resolveRawEmailRow(result);
         return c.json({ ...row, ...identifyForwardingAccount(row, await loadForwardingAccounts(c)) });

@@ -21,7 +21,7 @@
 - 定时清理、邮箱到期及公开注册保持关闭。收到未知地址的邮件会拒收。
 - 数据库写入失败或未返回有效邮件 ID 时，收件入口明确拒收并停止转发、通知等后续操作，避免静默接受未保存邮件；这不是自动重试承诺。
 - 使用 `deploy/prepare-secrets.ps1` 上传本机已有凭据，Secret 中 PASSWORDS 和 ADMIN_PASSWORDS 是 JSON 数组字符串。不要重新生成凭据来修复显示问题。
-- 测试命令：`node --test scripts/aisz-deploy.test.mjs scripts/read-verification-code.test.mjs scripts/receive-email-entry.test.mjs e2e/unit/tests/receive-storage.test.mjs`，另运行 Worker lint 和前端构建。入口测试使用真实收件处理函数和写库函数，仅隔离外部服务。
+- 测试命令：`node --test scripts/aisz-deploy.test.mjs scripts/private-inbox.test.mjs scripts/read-verification-code.test.mjs scripts/code-api.test.mjs scripts/receive-email-entry.test.mjs e2e/unit/tests/receive-storage.test.mjs`，另运行 `pnpm --dir worker typecheck`、Worker lint、前端测试与构建。Miniflare 使用本地邮件事件和临时 D1，不会向真实邮箱投递。
 - `scripts/aisz-health.mjs` 从环境变量 MAIL_RUNTIME_SECRETS 读取凭据，仅输出版本、数量和检查状态，不输出邮件内容或密钥。
 - 本次检查的数据库快照保存在仓库旁 `.private/mail-audit-20261202/part-*.dpapi`。每段采用当前 Windows 用户 DPAPI 加密；按文件名顺序解密并拼接得到含 schema/data 的 JSON。它是本机备份，不是异地灾备；没有启用定时备份。
 - 目前使用 D1 存放邮件，不是无限附件归档。大邮件可能触及数据库单行大小限制；需要完整的大附件归档时应另行设计对象存储，不要直接开启删除附件选项。
@@ -30,7 +30,10 @@
 ## 转发账号与统一收件箱
 
 多个原邮箱统一转发到 `inbox@in.aisz.mom`，保留原邮件，不需要每个账号一个接收地址。
-来源账号自动识别，不需要再次登记；原邮箱的转发仍须在 QQ、Gmail 等服务商处启用。后台不再展示空白登记表。打开已识别邮件的详情，点击“修改备注”即可选填昵称；留空仅显示邮箱，备注与邮箱相同时也只显示一次。当前页筛选支持搜索账号和备注，不是跨页搜索。
+来源账号自动识别，不需要再次登记；原邮箱的转发仍须在 QQ、Gmail 等服务商处启用。打开已识别邮件的详情，点击“修改备注”即可选填昵称；留空仅显示邮箱，备注与邮箱相同时也只显示一次。
+
+本部署模板打开 `ENABLE_PRIVATE_INBOX` 和 `ENABLE_MAIL_READ_STATUS`。先备份 D1，再手动部署。脚本在核对主库后应用 `db/aisz-inbox.sql`；不会重建主库。`/admin` 的[私有统一收件箱](./feature/private-inbox.md)支持跨页搜索已整理的摘要；`/admin?view=classic` 保留原来的当前页筛选。部署后先确认邮件总数及原有账号，再检查来源、备注和转发；部署健康检查不会代为生成摘要。
+
 `GET /admin/forwarding_accounts` 返回已有备注项；`POST /admin/forwarding_accounts` 接收 `{address, source, label}`，label 可省略或为空字符串，清空备注不会关闭转发或影响识别。管理员只能为已存在的接收地址保存。备注保存在 D1 settings，无需迁移；已有配置保留，账号资料不写入公开源码。未识别邮件只显示“未知”，不提供手动指定来源来覆盖证据的入口。
 管理邮件接口和 `/api/parsed_mails`、`/api/parsed_mail/:id` 返回 `account_label`、`forwarding_account`、`account_status`、`account_method`。状态为 identified、unknown 或 ambiguous；后两种显示“未知”，账号字段为 null。邮箱 JWT 仍限制接收邮箱访问，但共用同一接收邮箱的原账号不构成独立安全隔离。
 QQ 优先提取信封发件地址中的数字账号，并核对目标和 X-QQ-AUTO-FWD，不依赖备注表。其次识别目标匹配的 X-Forwarded-For / X-Forwarded-To 来源目标对（包括已实测 Gmail），多跳或相互冲突的信息不猜测。其他邮件优先使用唯一的 Delivered-To / X-Original-To 原投递地址，再回退到唯一的 To / Cc 原收件人；直接发往统一地址的邮件不会归到其他抄送人。From、显示名称、正文和备注表不用于选择来源。历史邮件在读取时识别，不改写原邮件。

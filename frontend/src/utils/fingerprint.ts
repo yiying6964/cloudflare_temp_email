@@ -1,7 +1,7 @@
-import FingerprintJS from '@fingerprintjs/fingerprintjs';
 import { useGlobalState } from '../store';
 
 const { browserFingerprint } = useGlobalState();
+let pending: Promise<string> | undefined;
 
 /**
  * Get browser fingerprint
@@ -14,17 +14,13 @@ export const getFingerprint = async (): Promise<string> => {
         return browserFingerprint.value;
     }
 
-    try {
-        const fp = await FingerprintJS.load();
-        const result = await fp.get();
-        browserFingerprint.value = result.visitorId;
-        return browserFingerprint.value;
-    } catch (error) {
-        console.error('Failed to get fingerprint:', error);
-        // Return special error value to prevent blocking requests
-        const errorValue = 'ERROR';
-        browserFingerprint.value = errorValue;
-        return errorValue;
-    }
+    pending ??= import('@fingerprintjs/fingerprintjs')
+        .then(({ default: engine }) => engine.load({ monitoring: false }))
+        .then(agent => agent.get())
+        .then(result => result.visitorId)
+        .catch(() => 'ERROR')
+        .finally(() => { pending = undefined; });
+    browserFingerprint.value = await pending;
+    return browserFingerprint.value;
 };
 

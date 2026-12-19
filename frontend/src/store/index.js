@@ -26,6 +26,7 @@ export const useGlobalState = createGlobalState(
             disableCustomAddressName: false,
             enableUserDeleteEmail: false,
             enableMailReadStatus: false,
+            enablePrivateInbox: false,
             enableAddressExpiry: false,
             enableAutoReply: false,
             enableIndexAbout: false,
@@ -92,6 +93,7 @@ export const useGlobalState = createGlobalState(
         const jwt = useStorage('jwt', '');
         const addressPassword = useSessionStorage('addressPassword', '');
         const adminTab = useSessionStorage('adminTab', "account");
+        const adminMailSubTab = ref("mails");
         const adminMailTabAddress = ref("");
         const adminSendBoxTabAddress = ref("");
         const mailboxSplitSize = useStorage('mailboxSplitSize', 0.25);
@@ -174,6 +176,7 @@ export const useGlobalState = createGlobalState(
             adminAuth,
             showAdminAuth,
             adminTab,
+            adminMailSubTab,
             adminMailTabAddress,
             adminSendBoxTabAddress,
             mailboxSplitSize,

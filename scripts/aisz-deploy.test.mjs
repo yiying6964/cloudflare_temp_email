@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { assertSchema, assertVersion, databaseVersion, schemaObjects, validateRuntimeSecrets } from './aisz-deploy.mjs';
+import { assertSchema, assertVersion, databaseVersion, inboxSchema, needsInboxSchema, schemaObjects, validateRuntimeSecrets } from './aisz-deploy.mjs';
 
 test('CLI schema matches the normal admin initialization schema', () => {
   const source = readFileSync(new URL('../worker/src/admin_api/db_api.ts', import.meta.url), 'utf8');
@@ -24,6 +24,15 @@ test('only absent or matching version is accepted; old/new versions require migr
   assertVersion(null);
   assertVersion(databaseVersion);
   for (const version of ['v0.0.1', 'v999.0.0', '']) assert.throws(() => assertVersion(version));
+});
+test('installs only missing private objects and rejects conflicting definitions', () => {
+  const core = schemaObjects();
+  const expected = inboxSchema();
+  assert.equal(needsInboxSchema(core), true);
+  assert.equal(needsInboxSchema([...core, ...expected.filter(row => row.type === 'table')]), true);
+  assert.equal(needsInboxSchema([...core, ...expected]), false);
+  assert.throws(() => needsInboxSchema([...core, { ...expected[0], sql: 'incompatible' }]), /schema mismatch/);
+  assert.throws(() => needsInboxSchema([...core, { ...expected[0], type: 'view' }]), /schema mismatch/);
 });
 test('runtime credentials stay outside committed Worker vars and use validated secret strings', () => {
   const config = readFileSync(new URL('../deploy/aisz.wrangler.toml', import.meta.url), 'utf8');

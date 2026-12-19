@@ -15,7 +15,7 @@ import { useGlobalState } from '../../store'
 import { api } from '../../api'
 import Login from '../common/Login.vue'
 import AccountSettings from './AccountSettings.vue'
-import { processItem } from '../../utils/email-parser'
+import { processItem, releaseAttachments } from '../../utils/email-parser'
 import MailContentRenderer from '../../components/MailContentRenderer.vue'
 import AddressSelect from '../../components/AddressSelect.vue'
 import AddressCredentialModal from '../../components/AddressCredentialModal.vue'
@@ -27,6 +27,10 @@ const message = useMessage()
 const currentPage = ref(1)
 const totalCount = ref(0)
 const currentMail = ref(null)
+let requestId = 0
+let request
+let disposed = false
+watch(currentMail, (_, previous) => releaseAttachments(previous), { flush: 'sync' })
 const mailTranslation = ref(null)
 watch(() => currentMail.value?.id, () => { mailTranslation.value = null; })
 const showAccountSettingsCard = ref(false)
@@ -52,15 +56,29 @@ const copyAddress = async () => {
 
 // 获取邮件数据
 const fetchMails = async () => {
-    if (!settings.value.address) return
+    if (disposed || !settings.value.address) return
+    request?.abort()
+    request = new AbortController()
+    const id = ++requestId
+    const address = settings.value.address
     try {
-        const { results, count } = await api.fetch(`/api/mails?limit=1&offset=${currentPage.value - 1}`)
-        totalCount.value = count > 0 ? count : totalCount.value;
+        const { results, count } = await api.fetch(`/api/mails?limit=1&offset=${currentPage.value - 1}`, { signal: request.signal })
+        if (id !== requestId || address !== settings.value.address) return
         const rawMail = results && results.length > 0 ? results[0] : null
-        currentMail.value = rawMail ? await processItem(rawMail) : null
+        if (!rawMail && currentPage.value > 1) {
+            currentPage.value = 1
+            return
+        }
+        const parsed = rawMail ? await processItem(rawMail) : null
+        if (id !== requestId || address !== settings.value.address) {
+            releaseAttachments(parsed)
+            return
+        }
+        if (currentPage.value === 1 || count > 0) totalCount.value = count
+        currentMail.value = parsed
         return true
-    } catch (error) {
-        console.error('Failed to fetch mails:', error)
+    } catch {
+        if (id !== requestId || address !== settings.value.address) return
         message.error('获取邮件失败')
     }
 }
@@ -98,13 +116,17 @@ const deleteMail = async () => {
 }
 
 // 刷新邮件
-const refreshMails = async () => {
-    if (loading.value) return
-    currentPage.value = 1
+const refreshMails = async (silent = false) => {
+    if (disposed || loading.value) return
     showAccountSettingsCard.value = false
     currentAutoRefreshInterval.value = 60
+    // The page watcher issues the request when returning to page one.
+    if (!isFirstPage.value) {
+        currentPage.value = 1
+        return
+    }
     if (!(await fetchMails())) return
-    message.success(t('refreshSuccess'))
+    if (silent !== true) message.success(t('refreshSuccess'))
 }
 
 // 分页控制
@@ -134,21 +156,26 @@ watch(currentPage, () => {
 onMounted(async () => {
     await api.getSettings()
     await fetchMails()
+    if (disposed) return
 
     // 启动自动刷新
     timer.value = setInterval(async () => {
-        if (!isFirstPage.value) {
+        if (document.hidden || showAccountSettingsCard.value || !isFirstPage.value) {
             currentAutoRefreshInterval.value = 60
             return
         }
 
         if (--currentAutoRefreshInterval.value <= 0) {
-            await refreshMails()
+            await refreshMails(true)
         }
     }, 1000)
 })
 
 onBeforeUnmount(() => {
+    disposed = true
+    request?.abort()
+    requestId++
+    releaseAttachments(currentMail.value)
     clearInterval(timer.value)
 })
 </script>

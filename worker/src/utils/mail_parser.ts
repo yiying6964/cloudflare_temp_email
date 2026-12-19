@@ -51,7 +51,8 @@ export const commonParseMail = async (parsedEmailContext: ParsedEmailContext): P
             attachments: (parsedEmail.attachments || []).map(att => ({
                 filename: att.filename || "attachment",
                 mimeType: att.mimeType || "application/octet-stream",
-                content: new Uint8Array(att.content),
+                content: typeof att.content === "string"
+                    ? new TextEncoder().encode(att.content) : new Uint8Array(att.content),
                 disposition: att.disposition || "attachment",
             })),
         };

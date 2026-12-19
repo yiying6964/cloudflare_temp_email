@@ -1,5 +1,6 @@
 import { Context, Hono } from 'hono'
 import { cors } from 'hono/cors';
+import { HTTPException } from 'hono/http-exception';
 import { Jwt } from 'hono/utils/jwt'
 import { addressJwtAuth } from './address_auth';
 
@@ -34,6 +35,12 @@ const app = new Hono<HonoCustomType>()
 app.use('/*', cors());
 // error handler
 app.onError((err, c) => {
+	if (c.req.path.startsWith('/admin/inbox/')) {
+		c.header('Cache-Control', 'private, no-store');
+		if (err instanceof SyntaxError) return c.json({ error: 'Invalid JSON' }, 400);
+		console.error('Private inbox request failed:', err.name);
+		return c.json({ code: ErrorCode.INTERNAL_SERVER_ERROR, message: 'Inbox unavailable' }, 500);
+	}
 	console.error(err)
 	return c.json({ code: ErrorCode.INTERNAL_SERVER_ERROR, message: `${err.name} ${err.message}` }, 500)
 })
@@ -179,7 +186,10 @@ app.use('/api/*', async (c, next) => {
 	try {
 		return await addressJwtAuth(c, next);
 	} catch (e) {
-		console.warn(e);
+		// Expected credential failures can carry a full request URL in the authentication challenge.
+		if (!(e instanceof HTTPException && e.status === 401)) {
+			console.warn('Mailbox authorization failed:', e instanceof Error ? e.name : 'Unknown error');
+		}
 		const lang = c.get("lang") || c.env.DEFAULT_LANG;
 		const msgs = i18n.getMessages(lang);
 		return c.text(msgs.InvalidAddressCredentialMsg, 401)

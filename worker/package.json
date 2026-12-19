@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "lint": "eslint src",
+    "typecheck": "tsc --noEmit",
     "deploy": "wrangler deploy --minify",
     "start": "wrangler dev",
     "build": "wrangler deploy --dry-run --outdir dist --minify"
@@ -16,6 +17,7 @@
     "@types/node": "^25.9.9",
     "eslint": "9.39.1",
     "globals": "^16.5.0",
+    "typescript": "6.0.3",
     "typescript-eslint": "^8.73.0",
     "wrangler": "^4.163.0"
   },

@@ -9,7 +9,7 @@ const getStorageKey = (key: string) => `${CONFIG_KEY_PREFIX}${key}`;
 export default {
     get: async (c: Context<HonoCustomType>) => {
         const key = c.req.param("key");
-        if (!CONFIG_KEY_PATTERN.test(key)) {
+        if (!key || !CONFIG_KEY_PATTERN.test(key)) {
             return c.text("Invalid config key", 400);
         }
 

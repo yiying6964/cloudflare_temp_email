@@ -60,6 +60,7 @@ type Bindings = {
     ENABLE_USER_CREATE_EMAIL: string | boolean | undefined
     DISABLE_ANONYMOUS_USER_CREATE_EMAIL: string | boolean | undefined
     ENABLE_USER_DELETE_EMAIL: string | boolean | undefined
+    ENABLE_PRIVATE_INBOX?: string | boolean
     ENABLE_ADDRESS_PASSWORD: string | boolean | undefined
     ADDRESS_PASSWORD_LOGIN_ONLY: string | boolean | undefined
     ENABLE_AGENT_EMAIL_INFO: string | boolean | undefined
@@ -98,6 +99,7 @@ type Bindings = {
     // cf turnstile
     CF_TURNSTILE_SITE_KEY: string | undefined
     CF_TURNSTILE_SECRET_KEY: string | undefined
+    ENABLE_GLOBAL_TURNSTILE_CHECK?: string | boolean
 
     // resend
     RESEND_TOKEN: string | undefined

@@ -13,13 +13,20 @@ import AddressCredentialModal from '../../components/AddressCredentialModal.vue'
 
 const {
     loading, adminTab, openSettings,
-    adminMailTabAddress, adminSendBoxTabAddress,
+    adminMailTabAddress, adminSendBoxTabAddress, adminMailSubTab,
     useUTCDate
 } = useGlobalState()
 const message = useMessage()
 
 const { t } = useScopedI18n('views.admin.Account')
 const nowMs = useNowMs()
+
+function openMailbox(address, tab) {
+    const target = tab === 'sendBox' ? adminSendBoxTabAddress : adminMailTabAddress;
+    target.value = address;
+    adminMailSubTab.value = tab;
+    adminTab.value = 'mails';
+}
 
 const showEmailCredential = ref(false)
 const curEmailCredential = ref("")
@@ -329,8 +336,7 @@ const columns = computed(() => [
                     text: true,
                     onClick: () => {
                         if (row.mail_count > 0) {
-                            adminMailTabAddress.value = row.name;
-                            adminTab.value = "mails";
+                            openMailbox(row.name, 'mails');
                         }
                     }
                 },
@@ -357,8 +363,7 @@ const columns = computed(() => [
                     text: true,
                     onClick: () => {
                         if (row.send_count > 0) {
-                            adminSendBoxTabAddress.value = row.name;
-                            adminTab.value = "sendBox";
+                            openMailbox(row.name, 'sendBox');
                         }
                     }
                 },
@@ -401,8 +406,7 @@ const columns = computed(() => [
                                         {
                                             text: true,
                                             onClick: () => {
-                                                adminMailTabAddress.value = row.name;
-                                                adminTab.value = "mails";
+                                                openMailbox(row.name, 'mails');
                                             }
                                         },
                                         { default: () => t('viewMails') }
@@ -414,8 +418,7 @@ const columns = computed(() => [
                                         {
                                             text: true,
                                             onClick: () => {
-                                                adminSendBoxTabAddress.value = row.name;
-                                                adminTab.value = "sendBox";
+                                                openMailbox(row.name, 'sendBox');
                                             }
                                         },
                                         { default: () => t('viewSendBox') }

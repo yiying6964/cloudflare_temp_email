@@ -4,6 +4,7 @@ import { useScopedI18n } from '@/i18n/app'
 import { useIsMobile } from '../../utils/composables'
 import { useGlobalState } from '../../store'
 const props = defineProps({
+    privateView: Boolean,
     showUseSimpleIndex: {
         type: Boolean,
         default: false
@@ -21,8 +22,8 @@ const { t } = useScopedI18n('views.common.Appearance')
 
 <template>
     <div class="center">
-        <n-card :bordered="false" embedded>
-            <n-form-item-row v-if="!isMobile" :label="t('mailboxSplitSize')">
+        <n-card :bordered="false" :embedded="!privateView" :content-style="privateView ? { padding: 0 } : undefined">
+            <n-form-item-row v-if="!privateView && !isMobile" :label="t('mailboxSplitSize')">
                 <n-slider v-model:value="mailboxSplitSize" :min="0" :max="0.75" :step="0.01" :marks="{
                     0: '0',
                     0.25: '0.25',
@@ -60,13 +61,13 @@ const { t } = useScopedI18n('views.common.Appearance')
             <n-form-item-row :label="t('useUTCDate')">
                 <n-switch v-model:value="useUTCDate" :round="false" />
             </n-form-item-row>
-            <n-form-item-row :label="t('autoLoadRemoteImages')">
+            <n-form-item-row v-if="!privateView" :label="t('autoLoadRemoteImages')">
                 <n-switch v-model:value="autoLoadRemoteImages" :round="false" />
             </n-form-item-row>
-            <n-form-item-row v-if="!isMobile" :label="t('useSideMargin')">
+            <n-form-item-row v-if="!privateView && !isMobile" :label="t('useSideMargin')">
                 <n-switch v-model:value="useSideMargin" :round="false" />
             </n-form-item-row>
-            <n-form-item-row :label="t('globalTabplacement')">
+            <n-form-item-row v-if="!privateView" :label="t('globalTabplacement')">
                 <n-radio-group v-model:value="globalTabplacement">
                     <n-radio-button value="top" :label="t('top')" />
                     <n-radio-button value="left" :label="t('left')" />

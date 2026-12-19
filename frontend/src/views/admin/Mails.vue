@@ -11,7 +11,8 @@ const { adminMailTabAddress } = useGlobalState()
 
 const { t } = useScopedI18n('views.admin.Mails')
 
-const mailBoxKey = ref("")
+const mailBoxKey = ref(0)
+const address = ref(adminMailTabAddress.value)
 const message = useMessage();
 const saveAccountLabel = async (account) => {
     await api.fetch('/admin/forwarding_accounts', { method: 'POST', body: JSON.stringify(account) });
@@ -19,8 +20,8 @@ const saveAccountLabel = async (account) => {
 };
 
 const queryMail = () => {
-    adminMailTabAddress.value = (adminMailTabAddress.value || '').trim();
-    mailBoxKey.value = Date.now();
+    adminMailTabAddress.value = address.value = (address.value || '').trim();
+    mailBoxKey.value++;
 }
 
 const fetchMailData = async (limit, offset) => {
@@ -41,7 +42,7 @@ const deleteMail = async (curMailId) => {
     <div style="margin-top: 10px;">
         <n-text depth="3" style="display: block; margin-bottom: 12px;">{{ t('accountHint') }}</n-text>
         <n-input-group>
-            <n-input v-model:value="adminMailTabAddress" :placeholder="t('addressQueryTip')"
+            <n-input v-model:value="address" :placeholder="t('addressQueryTip')"
                 @keydown.enter="queryMail" clearable />
             <n-button @click="queryMail" type="primary" tertiary>
                 {{ t('query') }}

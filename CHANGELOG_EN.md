@@ -8,6 +8,10 @@
 
 ## v1.15.0(main)
 
+- feat: |Private inbox| Added an opt-in console and a separate D1 summary index with cross-page search, source, star, unread, attachment and date filters, split and mobile layouts, and ZIP export. The classic console remains available.
+- fix: |Mail reading| Kept the current message on refresh, guarded against stale requests and recycled IDs, released attachment URLs, fixed inline image matching and classic sent-folder navigation, and blocked remote images by default in the private view.
+- perf: |UI and deployment| Loaded locales, pages and challenges on demand and checked for new mail before background refreshes. Manual deployment now checks the additive schema, Worker types, frontend tests and local email event handling.
+
 - feat: |Scoped code API| Add encrypted pre-send checkpoints, exact site correlation and opaque stable message identities; strict reads exclude existing and delayed old mail and stop on conflicting fresh codes, preserving legacy calls, token scope and read-only mail access.
 
 - fix: |Scoped code API| Accept account-only requests for the latest code within 10 minutes, with optional sender, subject and since filters; retain legacy parameters, strict local readers, token account isolation, within-email ambiguity protection and read-only access without changing inbound mail or forwarding.

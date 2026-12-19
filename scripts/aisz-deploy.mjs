@@ -6,6 +6,8 @@ import { spawnSync } from 'node:child_process';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const schemaSql = readFileSync(resolve(root, 'db/schema.sql'), 'utf8');
+const inboxSql = readFileSync(resolve(root, 'db/aisz-inbox.sql'), 'utf8');
+export const inboxSchema = () => schemaObjects(inboxSql);
 export const databaseVersion = readFileSync(resolve(root, 'worker/src/constants.ts'), 'utf8')
   .match(/DB_VERSION:\s*"(v[\d.]+)"/)[1];
 export const schemaQuery = "SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND sql IS NOT NULL ORDER BY type,name";
@@ -35,6 +37,16 @@ export function assertVersion(version) {
   if (version != null && version !== databaseVersion) {
     throw new Error('Database version differs from this release; explicit migration review is required');
   }
+}
+
+// An interrupted additive install may leave only some indexes. Recreate missing
+// objects, but never silently reuse a conflicting table or index definition.
+export function needsInboxSchema(actual) {
+  const expected = inboxSchema();
+  const names = new Set(actual.map(row => row.name));
+  const existing = expected.filter(row => names.has(row.name));
+  assertSchema(actual, existing);
+  return existing.length !== expected.length;
 }
 
 export function validateRuntimeSecrets(input) {
@@ -80,6 +92,11 @@ export function ensureDatabase() {
   assertSchema(actual);
   const version = query("SELECT value FROM settings WHERE key = 'db_version'")[0]?.value ?? null;
   assertVersion(version);
+  // The private console is additive; never stamp or migrate an incompatible core schema.
+  if (needsInboxSchema(actual)) {
+    wrangler(['d1', 'execute', 'aisz-mail', '--remote', '--file', '../db/aisz-inbox.sql']);
+    assertSchema(query(schemaQuery), inboxSchema());
+  }
   // Never mask an incomplete migration or overwrite another deployment's version.
   query(`INSERT INTO settings (key,value) VALUES ('db_version','${databaseVersion}') ON CONFLICT(key) DO NOTHING`);
   if (query("SELECT value FROM settings WHERE key = 'db_version'")[0]?.value !== databaseVersion) {

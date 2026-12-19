@@ -15,7 +15,7 @@ const error = ref('');
 const identified = computed(() => props.mail.account_status === 'identified' && !!props.mail.forwarding_account);
 const display = computed(() => forwardingAccountText(props.mail, t('unknownAccount')));
 
-watch(() => props.mail.id, () => { editing.value = false; });
+watch(() => props.mail.entry_key || props.mail.id, () => { editing.value = false; });
 const openEditor = () => {
   const label = props.mail.account_label?.trim() || '';
   draft.value = label.toLowerCase() === props.mail.forwarding_account.toLowerCase() ? '' : label;
@@ -23,6 +23,7 @@ const openEditor = () => {
   editing.value = true;
 };
 const save = async () => {
+  if (saving.value || !identified.value || !props.saveLabel) return;
   saving.value = true;
   error.value = '';
   try {

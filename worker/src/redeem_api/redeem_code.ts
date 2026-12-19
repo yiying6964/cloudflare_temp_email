@@ -279,7 +279,7 @@ const redeemSendBalance = async (
     row: RedeemCodeRow,
     redeemValue: Extract<RedeemValue, { type: RedeemType.SendBalance }>,
 ) => {
-    const address = trimLower(rawAddress);
+    const address = typeof rawAddress === 'string' ? trimLower(rawAddress) : '';
     const msgs = i18n.getMessagesbyContext(c);
     if (!address) return c.text(msgs.AddressNotFoundMsg, 400);
     const addressExists = await c.env.DB.prepare(

@@ -24,6 +24,7 @@ const instance = axios.create({
 });
 
 const responseInterceptors = [createUserAccessTokenInterceptor(instance)];
+let activeRequests = 0;
 
 const interceptResponse = async (path, response) => {
     for (const { matches, handle } of responseInterceptors) {
@@ -34,7 +35,7 @@ const interceptResponse = async (path, response) => {
 
 const apiFetch = async (path, options = {}) => {
     const showLoading = options.showLoading !== false;
-    if (showLoading) loading.value = true;
+    if (showLoading && ++activeRequests === 1) loading.value = true;
     try {
         // Get browser fingerprint for request tracking
         const fingerprint = await getFingerprint();
@@ -62,6 +63,7 @@ const apiFetch = async (path, options = {}) => {
             method: options.method || 'GET',
             data: options.body || null,
             headers,
+            signal: options.signal,
         });
         const response = await interceptResponse(path, initialResponse);
         if (ErrorCode.isAdminAuthError(response)) {
@@ -81,13 +83,14 @@ const apiFetch = async (path, options = {}) => {
         }
         throw error;
     } finally {
-        if (showLoading) loading.value = false;
+        if (showLoading && --activeRequests === 0) loading.value = false;
     }
 }
 
 const getOpenSettings = async (message, notification) => {
     try {
         const res = await api.fetch("/open_api/settings");
+        if (!res || typeof res !== 'object' || Array.isArray(res)) throw new Error('Invalid site settings');
         const domains = Array.isArray(res["domains"]) ? res["domains"] : [];
         const domainLabels = res["domainLabels"] || [];
         if (domains.length < 1) {
@@ -115,6 +118,7 @@ const getOpenSettings = async (message, notification) => {
             disableCustomAddressName: res["disableCustomAddressName"] || false,
             enableUserDeleteEmail: res["enableUserDeleteEmail"] || false,
             enableMailReadStatus: res["enableMailReadStatus"] === true,
+            enablePrivateInbox: res["enablePrivateInbox"] === true,
             enableAddressExpiry: res["enableAddressExpiry"] === true,
             enableAutoReply: res["enableAutoReply"] || false,
             enableIndexAbout: res["enableIndexAbout"] || false,
@@ -141,7 +145,7 @@ const getOpenSettings = async (message, notification) => {
                 || openSettings.value.alwaysShowAnnouncement)
         ) {
             announcement.value = openSettings.value.announcement;
-            notification.info({
+            notification?.info({
                 content: () => {
                     return h("div", {
                         innerHTML: sanitizeHtml(announcement.value)
@@ -149,10 +153,11 @@ const getOpenSettings = async (message, notification) => {
                 }
             });
         }
+        openSettings.value.fetched = true;
+        return true;
     } catch (error) {
         message.error(error.message || "error");
-    } finally {
-        openSettings.value.fetched = true;
+        return false;
     }
 }
 

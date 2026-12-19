@@ -20,6 +20,7 @@ Unless an entry or its notes describe a different fallback, a `Text/JSON` boolea
 | `ENABLE_USER_CREATE_EMAIL` | Text/JSON   | No       | Whether to allow users to create mailboxes                             | `false`              | `true` |
 | `ENABLE_USER_DELETE_EMAIL` | Text/JSON   | No       | Whether to allow users to delete emails                                | `false`              | `true` |
 | `ENABLE_MAIL_READ_STATUS`  | Text/JSON   | No       | Enables read/unread mail state. Upgrade the database schema before enabling | `false` | `true` |
+| `ENABLE_PRIVATE_INBOX` | Text/JSON | No | Enable the [private inbox](./feature/private-inbox.md). Apply `db/aisz-inbox.sql` first and retain admin authentication. Unread actions also require `ENABLE_MAIL_READ_STATUS` | `false` | `true` |
 | `ENABLE_MAIL_PROCESSING`   | Text/JSON   | No       | Enable on-demand summaries and translation via the [site AI service](./feature/ai-extract#mail-processing), independently of automatic extraction | `false` | `true` |
 | `MAIL_PROCESSING_PROVIDER` | Text        | When enabled | Site-model provider for on-demand summaries and translation | None | `workers-ai` |
 | `MAIL_PROCESSING_MODEL`    | Text        | For external APIs | Model name for on-demand mail processing | Workers AI default only | `@cf/meta/llama-3.1-8b-instruct-fast` |

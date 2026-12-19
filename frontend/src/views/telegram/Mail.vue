@@ -3,65 +3,57 @@ import { useRoute } from 'vue-router'
 
 import { useGlobalState } from '../../store'
 import { api } from '../../api'
-import { onMounted, watch } from 'vue';
-import { processItem } from '../../utils/email-parser'
-import { utcToLocalDate } from '../../utils';
+import { onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { processItem, releaseAttachments } from '../../utils/email-parser'
+import { useScopedI18n } from '@/i18n/app'
+import MailContentRenderer from '../../components/MailContentRenderer.vue'
 
-const { telegramApp, loading, useUTCDate } = useGlobalState()
+const { telegramApp } = useGlobalState()
+const { t } = useScopedI18n('views.admin.Inbox')
 const route = useRoute()
 
-const curMail = ref({});
+const curMail = shallowRef(null);
+const failed = ref(false);
+let request;
 
-watch(telegramApp, async () => {
-    if (telegramApp.value.initData) {
-        curMail.value = await fetchMailData();
-    }
-});
+function clear() {
+    request?.abort();
+    releaseAttachments(curMail.value);
+    curMail.value = null;
+}
 
 const fetchMailData = async () => {
+    clear();
+    failed.value = false;
+    const { initData } = telegramApp.value;
+    if (!initData || !route.query.mail_id) return;
+    const { signal } = request = new AbortController();
     try {
         const res = await api.fetch(`/telegram/get_mail`, {
-            method: 'POST',
-            body: JSON.stringify({
-                initData: telegramApp.value.initData,
-                mailId: route.query.mail_id
-            })
+            method: 'POST', signal,
+            body: JSON.stringify({ initData, mailId: route.query.mail_id })
         });
-        loading.value = true;
-        return await processItem(res);
-    }
-    catch (error) {
-        console.error(error);
-        return {};
-    }
-    finally {
-        loading.value = false;
+        if (signal.aborted) return;
+        const item = await processItem(res);
+        if (signal.aborted) releaseAttachments(item);
+        else curMail.value = item;
+    } catch {
+        if (!signal.aborted) failed.value = true;
     }
 };
 
-onMounted(async () => {
-    curMail.value = await fetchMailData();
-});
+watch([() => telegramApp.value.initData, () => route.query.mail_id], fetchMailData, { immediate: true });
+onBeforeUnmount(clear);
 </script>
 
 <template>
     <div class="center">
-        <n-card :bordered="false" embedded v-if="curMail.message" style="max-width: 800px; height: 100%;">
-            <n-tag type="info">
-                ID: {{ curMail.id }}
-            </n-tag>
-            <n-tag type="info">
-                Date: {{ utcToLocalDate(curMail.created_at, useUTCDate) }}
-            </n-tag>
-            <n-tag type="info">
-                FROM: {{ curMail.source }}
-            </n-tag>
-            <n-tag v-if="showEMailTo" type="info">
-                TO: {{ curMail.address }}
-            </n-tag>
-            <iframe :srcdoc="curMail.message" style="margin-top: 10px;width: 100%; height: 100%;">
-            </iframe>
+        <n-card :bordered="false" embedded v-if="curMail" style="max-width: 800px;">
+            <MailContentRenderer :mail="curMail" private-view :show-e-mail-to="false" />
         </n-card>
+        <n-result v-else-if="failed" status="error" :title="t('detailFailed')">
+            <template #footer><n-button @click="fetchMailData">{{ t('retry') }}</n-button></template>
+        </n-result>
     </div>
 </template>
 
@@ -72,6 +64,6 @@ onMounted(async () => {
     text-align: left;
     place-items: center;
     justify-content: center;
-    height: 80vh;
+    min-height: 80vh;
 }
 </style>

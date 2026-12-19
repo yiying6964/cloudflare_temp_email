@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, nextTick } from "vue";
+import { ref, computed, watch, nextTick, onBeforeUnmount } from "vue";
 import { useThemeVars } from 'naive-ui';
 import { useScopedI18n } from '@/i18n/app'
 import { CloudDownloadRound, ReplyFilled, ForwardFilled, FullscreenRound, ImageRound, AttachFileRound,
@@ -51,6 +51,8 @@ const props = defineProps({
     default: false
   },
   enableMailProcessing: Boolean,
+  privateView: Boolean,
+  busy: Boolean,
   saveAccountLabel: { type: Function, default: null },
   // 回调函数 props
   onDelete: {
@@ -76,15 +78,22 @@ const props = defineProps({
 });
 
 const showTextMail = ref(preferShowTextMail.value);
+watch(preferShowTextMail, value => { showTextMail.value = value; });
 const showAttachments = ref(false);
 const curAttachments = ref([]);
-const attachmentLoding = ref(false);
+const attachmentLoading = ref(false);
 const readStatusUpdating = ref(false);
 const showFullscreen = ref(false);
 const showMoreActions = ref(false);
 const showMailDetails = ref(false);
 const moreActionsButton = ref(null);
 const downloadMailButton = ref(null);
+const emlUrl = ref('');
+const releaseDownload = () => {
+  if (emlUrl.value) URL.revokeObjectURL(emlUrl.value);
+  emlUrl.value = '';
+};
+onBeforeUnmount(releaseDownload);
 const summarizeButton = ref(null);
 const translation = defineModel('translation', { default: null });
 const canProcessMail = computed(() => props.enableMailProcessing && props.mail?.address === settings.value.address);
@@ -101,6 +110,7 @@ const closeSummary = () => {
 
 watch(showMoreActions, async (show) => {
   if (!show) return;
+  if (!emlUrl.value) emlUrl.value = getDownloadEmlUrl(props.mail.raw);
   await nextTick();
   if (showMoreActions.value) downloadMailButton.value?.$el.focus();
 });
@@ -109,27 +119,31 @@ watch(showMoreActions, async (show) => {
 // ever turns true when the user clicks "load images" for this specific mail,
 // and resets when a different mail is shown.
 const showRemoteImages = ref(false);
-watch(() => props.mail.id, () => {
+watch(() => props.mail.entry_key || props.mail.id, () => {
+  releaseDownload();
   showRemoteImages.value = false;
   showMoreActions.value = false;
   showMailDetails.value = false;
+  showAttachments.value = false;
+  curAttachments.value = [];
+  showFullscreen.value = false;
 });
 
-const allowRemoteImages = computed(() => autoLoadRemoteImages.value || showRemoteImages.value);
+const allowRemoteImages = computed(() => (!props.privateView && autoLoadRemoteImages.value) || showRemoteImages.value);
+const plainOnly = computed(() => props.mail.hasHtml === false && !translated.value);
+const renderText = computed(() => plainOnly.value || (showTextMail.value && (!props.privateView || props.mail.text)));
+const textBody = computed(() => props.mail.text || (plainOnly.value ? props.mail.message : '')
+  || (props.privateView ? t('emptyBody') : ''));
 
 const processedMail = computed(() => {
   const message = translated.value?.html ?? props.mail.message;
-  if (allowRemoteImages.value) {
-    return { message, blocked: 0 };
-  }
-  const { html, blocked } = blockRemoteContent(message);
+  if (plainOnly.value) return { message: '', blocked: 0 };
+  const { html, blocked } = blockRemoteContent(message, {
+    allowRemoteImages: allowRemoteImages.value, privateView: props.privateView,
+  });
   return { message: html, blocked };
 });
 
-const shadowMailHtml = computed(() => allowRemoteImages.value
-  ? blockRemoteContent(processedMail.value.message, { allowRemoteImages: true }).html
-  : processedMail.value.message);
-const iframeMailHtml = computed(() => translated.value?.html !== undefined ? shadowMailHtml.value : processedMail.value.message);
 const showTranslatedText = computed(() => translated.value?.text !== undefined);
 
 const handleLoadRemoteImages = () => {
@@ -137,7 +151,7 @@ const handleLoadRemoteImages = () => {
 };
 
 const handleDelete = () => {
-  props.onDelete();
+  props.onDelete(props.mail);
 };
 
 const handleViewAttachments = () => {
@@ -185,11 +199,11 @@ const handleUpdateMailReadStatus = async () => {
 
 
 const handleSaveToS3 = async (filename, blob) => {
-  attachmentLoding.value = true;
+  attachmentLoading.value = true;
   try {
     await props.onSaveToS3(filename, blob);
   } finally {
-    attachmentLoding.value = false;
+    attachmentLoading.value = false;
   }
 };
 
@@ -197,6 +211,7 @@ const handleSaveToS3 = async (filename, blob) => {
 
 <template>
   <div class="mail-content-renderer">
+    <slot name="header">
     <div class="mail-details">
       <MailAccount v-if="mail.account_status" :mail="mail" :save-label="saveAccountLabel" />
       <div class="mail-address">
@@ -211,7 +226,9 @@ const handleSaveToS3 = async (filename, blob) => {
         <n-text depth="3">{{ utcToLocalDate(mail.created_at, useUTCDate) }}</n-text>
       </div>
     </div>
+    </slot>
     <n-flex class="mail-actions" align="center" :size="4">
+      <slot name="toolbar" />
       <template v-if="canProcessMail">
         <n-button ref="summarizeButton" size="small" quaternary :loading="pending === 'summarize'"
           :aria-disabled="!!pending" @click="processMail('summarize')">
@@ -253,23 +270,23 @@ const handleSaveToS3 = async (filename, blob) => {
               <n-button ref="moreActionsButton" size="small" quaternary :color="neutralActionColor" :title="t('moreActions')" :aria-label="t('moreActions')"
                 :aria-expanded="showMoreActions" @keydown.esc.stop.prevent="closeMoreActions">
                 <template #icon><n-icon :component="MoreHorizRound" /></template>
-                {{ t('more') }}
+                <template v-if="!privateView">{{ t('more') }}</template>
               </n-button>
             </template>
             <div class="mail-more-actions" @keydown.esc.stop.prevent="closeMoreActions">
-              <n-button ref="downloadMailButton" tag="a" target="_blank" block quaternary size="small" :download="mail.id + '.eml'"
-                :href="getDownloadEmlUrl(mail.raw)" @click="closeMoreActions">
+              <n-button ref="downloadMailButton" tag="a" rel="noopener noreferrer" block quaternary size="small" :download="mail.id + '.eml'"
+                :href="emlUrl" @click="closeMoreActions">
                 <template #icon><n-icon :component="CloudDownloadRound" /></template>
                 {{ t('downloadMail') }}
               </n-button>
-              <n-button v-if="enableMailReadStatus" block quaternary size="small" :loading="readStatusUpdating"
+              <n-button v-if="enableMailReadStatus && !privateView" block quaternary size="small" :loading="readStatusUpdating"
                 @click="handleUpdateMailReadStatus">
                 <template #icon>
                   <n-icon :component="mail.is_unread === 1 ? MarkEmailReadRound : MarkEmailUnreadRound" />
                 </template>
                 {{ mail.is_unread === 1 ? t('markAsRead') : t('markAsUnread') }}
               </n-button>
-              <n-button block quaternary size="small" @click="toggleTextMail">
+              <n-button v-if="!privateView || (mail.text && !plainOnly)" block quaternary size="small" @click="toggleTextMail">
                 <template #icon><n-icon :component="TextSnippetRound" /></template>
                 {{ showTextMail ? t('showHtmlMail') : t('showTextMail') }}
               </n-button>
@@ -285,19 +302,19 @@ const handleSaveToS3 = async (filename, blob) => {
           </n-popover>
           <n-popconfirm v-if="enableUserDeleteEmail" @positive-click="handleDelete">
             <template #trigger>
-              <n-button size="small" quaternary type="error" :color="deleteColor" :title="t('delete')" :aria-label="t('delete')">
+              <n-button size="small" quaternary type="error" :disabled="busy" :color="deleteColor" :title="t('delete')" :aria-label="t('delete')">
                 <template #icon><n-icon :component="DeleteOutlineRound" /></template>
-                {{ t('delete') }}
+                <template v-if="!privateView">{{ t('delete') }}</template>
               </n-button>
             </template>
-            {{ t('deleteMailTip') }}
+            {{ privateView ? t('permanentDeleteTip') : t('deleteMailTip') }}
           </n-popconfirm>
         </n-space>
       </div>
     </n-flex>
 
     <!-- 外部资源阻断提示 -->
-    <n-alert v-if="processedMail.blocked" type="warning" :show-icon="false" :bordered="false"
+    <n-alert v-if="!renderText && processedMail.blocked" type="warning" :show-icon="false" :bordered="false"
       class="remote-images-banner">
       <n-space align="center" justify="space-between">
         <span>{{ t('remoteImagesBlocked', { count: processedMail.blocked }) }}</span>
@@ -323,27 +340,29 @@ const handleSaveToS3 = async (filename, blob) => {
         </n-alert>
       </div>
       <pre v-if="showTranslatedText" class="mail-text mail-translation" :lang="translated.language">{{ translated.text }}</pre>
-      <pre v-else-if="showTextMail" class="mail-text">{{ mail.text }}</pre>
-      <iframe v-else-if="useIframeShowMail" :srcdoc="iframeMailHtml" class="mail-iframe" sandbox="allow-same-origin allow-popups">
+      <pre v-else-if="renderText" class="mail-text">{{ textBody }}</pre>
+      <iframe v-else-if="useIframeShowMail" :title="t('mailBody')" :srcdoc="processedMail.message" class="mail-iframe" sandbox="allow-same-origin allow-popups" referrerpolicy="no-referrer">
       </iframe>
-      <ShadowHtmlComponent v-else :key="mail.id" :htmlContent="shadowMailHtml" :isDark="isDark" class="mail-html" />
+      <ShadowHtmlComponent v-else :key="mail.id" :htmlContent="processedMail.message" :isDark="isDark" class="mail-html" />
     </div>
   </div>
 
-  <n-modal v-model:show="showMailDetails" preset="card" title="Mail details" :bordered="false"
+  <n-modal v-model:show="showMailDetails" preset="card" :title="t('mailDetails')" :bordered="false"
     class="mail-details-modal" style="width: min(480px, calc(100vw - 32px));">
     <n-descriptions :column="1" label-placement="left" :content-style="{ overflowWrap: 'anywhere' }">
-      <n-descriptions-item v-if="mail.subject" label="Subject">{{ mail.subject }}</n-descriptions-item>
-      <n-descriptions-item label="From">{{ mail.source }}</n-descriptions-item>
+      <n-descriptions-item v-if="mail.subject" :label="t('subject')">{{ mail.subject }}</n-descriptions-item>
+      <n-descriptions-item :label="t('from')">{{ mail.source }}</n-descriptions-item>
       <n-descriptions-item v-if="mail.originalSource && mail.originalSource !== mail.source"
-        label="SMTP envelope sender">{{ mail.originalSource }}</n-descriptions-item>
-      <n-descriptions-item v-if="showEMailTo" label="To">{{ mail.address }}</n-descriptions-item>
-      <n-descriptions-item label="Received at">{{ utcToLocalDate(mail.created_at, useUTCDate) }}</n-descriptions-item>
+        :label="t('envelope')">{{ mail.originalSource }}</n-descriptions-item>
+      <n-descriptions-item v-if="showEMailTo" :label="t('to')">{{ mail.address }}</n-descriptions-item>
+      <n-descriptions-item v-if="mail.account_status" :label="t('forwardingAccount')">{{ mail.forwarding_account || t('unknownAccount') }}</n-descriptions-item>
+      <n-descriptions-item v-if="mail.account_status" :label="t('originMethod')">{{ t(mail.account_method || mail.account_status) }}</n-descriptions-item>
+      <n-descriptions-item :label="t('receivedAt')">{{ utcToLocalDate(mail.created_at, useUTCDate) }}</n-descriptions-item>
       <n-descriptions-item v-if="enableMailReadStatus && (mail.is_unread === 0 || mail.is_unread === 1)"
-        label="Status">{{ mail.is_unread === 1 ? 'Unread' : 'Read' }}</n-descriptions-item>
-      <n-descriptions-item v-if="mail.attachments?.length" :label="`Attachments (${mail.attachments.length})`">
+        :label="t('status')">{{ mail.is_unread === 1 ? t('unread') : t('read') }}</n-descriptions-item>
+      <n-descriptions-item v-if="mail.attachments?.length" :label="`${t('attachments')} (${mail.attachments.length})`">
         <n-space vertical :size="4">
-          <span v-for="attachment in mail.attachments" :key="attachment.id">
+          <span v-for="attachment in mail.attachments" :key="attachment.url">
             {{ attachment.filename || '—' }} · {{ attachment.size }}
           </span>
         </n-space>
@@ -358,27 +377,27 @@ const handleSaveToS3 = async (filename, blob) => {
     <n-drawer-content :title="translated?.subject ?? mail.subject" closable>
       <div class="fullscreen-mail-content" :class="{ 'dark-mode': isDark }" :lang="translated?.language">
         <pre v-if="showTranslatedText" class="mail-text mail-translation" :lang="translated.language">{{ translated.text }}</pre>
-        <pre v-else-if="showTextMail" class="mail-text">{{ mail.text }}</pre>
-        <iframe v-else-if="useIframeShowMail" :srcdoc="iframeMailHtml" class="mail-iframe" sandbox="allow-same-origin allow-popups">
+        <pre v-else-if="renderText" class="mail-text">{{ textBody }}</pre>
+        <iframe v-else-if="useIframeShowMail" :title="t('mailBody')" :srcdoc="processedMail.message" class="mail-iframe" sandbox="allow-same-origin allow-popups" referrerpolicy="no-referrer">
         </iframe>
-        <ShadowHtmlComponent v-else :key="mail.id" :htmlContent="shadowMailHtml" :isDark="isDark" class="mail-html" />
+        <ShadowHtmlComponent v-else :key="mail.id" :htmlContent="processedMail.message" :isDark="isDark" class="mail-html" />
       </div>
     </n-drawer-content>
   </n-drawer>
 
   <!-- 附件模态框 -->
-  <n-modal v-model:show="showAttachments" preset="dialog" title="Dialog">
+  <n-modal v-model:show="showAttachments" preset="dialog" :title="t('attachments')">
     <template #header>
       <div>{{ t('attachments') }}</div>
     </template>
-    <n-spin v-model:show="attachmentLoding">
+    <n-spin :show="attachmentLoading">
       <n-list hoverable clickable>
         <n-list-item v-for="row in curAttachments" v-bind:key="row.id">
           <n-thing class="center" :title="row.filename">
             <template #description>
               <n-space>
                 <n-tag type="info">
-                  Size: {{ row.size }}
+                  {{ t('size') }}: {{ row.size }}
                 </n-tag>
                 <n-button v-if="showSaveS3" @click="handleSaveToS3(row.filename, row.blob)" ghost type="info"
                   size="small">
@@ -388,8 +407,8 @@ const handleSaveToS3 = async (filename, blob) => {
             </template>
           </n-thing>
           <template #suffix>
-            <n-button tag="a" target="_blank" tertiary type="info" size="small" :download="row.filename"
-              :href="row.url">
+            <n-button tag="a" rel="noopener noreferrer" tertiary type="info" size="small" :download="row.filename || 'attachment'"
+              :href="row.url" :aria-label="t('downloadAttachment', { name: row.filename })">
               <n-icon :component="CloudDownloadRound" />
             </n-button>
           </template>

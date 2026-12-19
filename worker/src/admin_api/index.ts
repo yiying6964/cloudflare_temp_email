@@ -20,9 +20,11 @@ import ai_extract_settings from './ai_extract_settings'
 import config_api from './config_api'
 import redeem_code_api from '../redeem_api/admin_redeem_code_api'
 import { listForwardingAccounts, saveForwardingAccount } from './forwarding_accounts';
+import { inbox } from './inbox';
 
 export const api = new Hono<HonoCustomType>()
 
+api.route('/admin/inbox', inbox);
 api.get('/admin/forwarding_accounts', listForwardingAccounts);
 api.post('/admin/forwarding_accounts', saveForwardingAccount);
 

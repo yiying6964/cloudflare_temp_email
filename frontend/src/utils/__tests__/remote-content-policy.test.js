@@ -4,6 +4,23 @@ import { blockRemoteContent } from '../remote-content-policy';
 
 const T = 'https://tracker.example/p.png';
 
+it.each([false, true])('isolates private-view links and forms even with external images enabled: %s', allowRemoteImages => {
+    const host = document.createElement('div');
+    const source = `<form><input><button>Submit</button></form>
+        <a href="https://example.org/read" target="_self" rel="opener">Read</a>
+        <a href="/admin">Local</a><a href="blob:https://example.org/1">File</a>
+        <a href="https://user@example.org/">Hidden user</a><a href="mailto:me@example.org">Send</a>`;
+    host.innerHTML = blockRemoteContent(source, { privateView: true, allowRemoteImages }).html;
+    expect(host.querySelector('form,input,button')).toBeNull();
+    const [web, local, file, user, contact] = host.querySelectorAll('a');
+    expect(web.getAttribute('target')).toBe('_blank');
+    expect(web.getAttribute('rel')).toBe('noopener noreferrer');
+    for (const link of [local, file, user]) expect(link.hasAttribute('href')).toBe(false);
+    expect(contact.getAttribute('href')).toBe('mailto:me@example.org');
+    // The private hook must not change the normal mailbox renderer.
+    expect(blockRemoteContent('<a href="/about">About</a>', { allowRemoteImages }).html).toContain('href="/about"');
+});
+
 it('sanitizes mail while preserving remote and inline images and styles', () => {
     const inline = 'blob:https://app.example/8f2c';
     const host = document.createElement('div');

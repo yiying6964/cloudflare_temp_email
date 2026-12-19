@@ -13,8 +13,8 @@ import {
 const MAX_BATCH_SIZE = 500;
 const MAX_EXPORT_SIZE = 10_000;
 
-const parsePositiveId = (value: string): number | null => {
-    if (!/^\d+$/.test(value)) return null;
+const parsePositiveId = (value: string | undefined): number | null => {
+    if (!value || !/^\d+$/.test(value)) return null;
     const id = Number(value);
     return Number.isSafeInteger(id) && id > 0 ? id : null;
 };
@@ -188,7 +188,7 @@ const exportRedeemCodes = async (c: Context<HonoCustomType>) => {
         'id', 'code', 'redeem_type', ...businessColumns, 'enabled', 'redeemed', 'expires_at',
         'redeemed_at', 'value', 'result', 'created_at', 'updated_at',
     ];
-    const exportedRows = await Promise.all(rows.results.map(async (row) => {
+    const exportedRows: Record<string, unknown>[] = await Promise.all(rows.results.map(async (row) => {
         const resultValue = await decryptRedeemResult(c, row.id, row.result);
         const result = getJsonObjectValue<Record<string, unknown>>(resultValue) || {};
         return {

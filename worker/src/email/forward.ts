@@ -75,6 +75,7 @@ async function forwardToAddress(
             headers: new Headers(message.headers),
             raw: new Response(raw).body!,
             rawSize: raw.byteLength,
+            canBeForwarded: message.canBeForwarded,
             setReject: reason => { rejections.push(reason); },
             forward: message.forward.bind(message),
             reply: message.reply.bind(message),
