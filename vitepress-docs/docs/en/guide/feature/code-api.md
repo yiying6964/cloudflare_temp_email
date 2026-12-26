@@ -6,6 +6,8 @@ Each random 256-bit token authorizes exactly one original account and one intern
 
 ## Request
 
+Only `account` is required for the latest code. With both legacy sender and subject filters, an unlabelled subject reference is excluded from numeric fallback when a code is explicitly identified in the body. Labelled subjects and competing body codes still participate in ambiguity checks.
+
 The reader accesses originals without waiting for the admin summary index. A valid checkpoint request before its time gate returns `not_found` without scanning the database, and pre-existing IDs are excluded before loading bodies. Account, forwarding marker, time, site and ambiguity checks still apply.
 
 Only `account` and that account's Bearer token are required. By default, the API returns the code from the newest verification email received in the last 10 minutes; the caller need not know its sender or subject. Keep the token in trusted backend configuration, never public browser JavaScript, URLs or logs.

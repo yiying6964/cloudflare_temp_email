@@ -24,14 +24,11 @@ function mailText(mail) {
     });
 }
 
-function extractCodes(content, digits, format, allowNumericFallback = true) {
+function extractCodes(content, digits, format, allowNumericFallback, preferBody) {
   // Links and email addresses are not code evidence. Never execute mail HTML.
   const text = content.replace(/https?:\/\/\S+|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, ' ');
   const codes = new Set();
-  if (allowNumericFallback && (format === 'auto' || format === 'numeric')) {
-    // Retain the original six-digit fallback when no explicit length is given.
-    for (const code of text.match(new RegExp(`(?<![A-Za-z0-9_])[0-9]{${digits ?? 6}}(?![A-Za-z0-9_])`, 'g')) || []) codes.add(code);
-  }
+  let hasExplicitCode = false;
   const cue = '(?:\\b(?:verification|security|authentication|login|sign[- ]?in|one[- ]?time|2fa)\\s+(?:code|password)\\b|\\byour\\s+code\\b|^code\\b|\\bOTP\\b|\\u9a8c\\u8bc1(?:\\u4ee3)?\\u7801|\\u6821\\u9a8c\\u7801|\\u52a8\\u6001\\u7801|\\u5b89\\u5168(?:\\u4ee3)?\\u7801|\\u4e00\\u6b21\\u6027\\u4ee3\\u7801)';
   const separator = '[\\s:\\uFF1A=\\uFF0C,\\u3002.!\\uFF01*`"\'\\u201c\\u201d\\u2018\\u2019-]{0,24}';
   const bridge = '(?:(?:is\\b|\\u4e3a|\\u662f|\\u5b8c\\u6210\\u9a8c\\u8bc1|\\u4ee5\\u5b8c\\u6210\\u90ae\\u7bb1\\u6ce8\\u518c)|of[ \\t]+[A-Za-z][A-Za-z0-9 ._-]{0,39}(?=[:\\uFF1A]))?';
@@ -45,6 +42,7 @@ function extractCodes(content, digits, format, allowNumericFallback = true) {
   for (const pattern of [prefix, suffix]) {
     for (const match of text.matchAll(pattern)) {
       const code = match[1].replace(/\s/g, '');
+      if (/[0-9]/.test(code) || /^[A-Z]{10}$/.test(code)) hasExplicitCode = true;
       if (digits !== undefined && code.length !== digits) continue;
       const numeric = /^[0-9]+$/.test(code);
       const letters = /^[A-Za-z]+$/.test(code);
@@ -57,10 +55,19 @@ function extractCodes(content, digits, format, allowNumericFallback = true) {
       codes.add(code);
     }
   }
+  if (allowNumericFallback && (format === 'auto' || format === 'numeric')) {
+    // Legacy requests also scan bare numbers. A reference in an unlabelled
+    // subject is not another code if the body contains a labelled one.
+    const split = text.indexOf('\n');
+    const skipSubject = preferBody && hasExplicitCode && split >= 0
+      && !new RegExp(cue, 'i').test(text.slice(0, split));
+    const fallback = skipSubject ? text.slice(split + 1) : text;
+    for (const code of fallback.match(new RegExp(`(?<![A-Za-z0-9_])[0-9]{${digits ?? 6}}(?![A-Za-z0-9_])`, 'g')) || []) codes.add(code);
+  }
   return [...codes];
 }
 
-function collectCodeCandidates(messages, { address, sender, subject, since, digits, account, format = 'auto', allowNumericFallback = true }) {
+function collectCodeCandidates(messages, { address, sender, subject, since, digits, account, format = 'auto', allowNumericFallback = true }, preferBody = false) {
   const cutoff = Date.parse(since);
   if (!address || !Number.isFinite(cutoff)
       || (sender !== undefined && (typeof sender !== 'string' || !sender))
@@ -83,7 +90,7 @@ function collectCodeCandidates(messages, { address, sender, subject, since, digi
         || !(receivedAt(mail.created_at) >= cutoff)) continue;
     // Prefer plaintext; HTML-only messages use inert text extraction.
     const content = `${mail.subject || ''}\n${mailText(mail)}`;
-    const codes = extractCodes(content, digits, format, allowNumericFallback);
+    const codes = extractCodes(content, digits, format, allowNumericFallback, preferBody);
     for (const code of codes) candidates.push({ code, mail_id: mail.id, received_at: mail.created_at });
   }
   return candidates;
@@ -105,7 +112,7 @@ export function selectCode(messages, options) {
 }
 
 export function selectLatestCode(messages, options) {
-  const candidates = collectCodeCandidates(messages, options);
+  const candidates = collectCodeCandidates(messages, options, true);
   candidates.sort((a, b) => receivedAt(b.received_at) - receivedAt(a.received_at)
     || Number(b.mail_id) - Number(a.mail_id));
   if (!candidates.length) return { status: 'not_found' };

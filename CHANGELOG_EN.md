@@ -8,6 +8,8 @@
 
 ## v1.15.0(main)
 
+- fix: |Code API| Avoid treating an unlabelled subject reference as a competing code when the body explicitly identifies a code. Preserve numeric fallback, real conflicts and account scope.
+
 - fix: |Deployment health| Briefly recheck missing release fields when requests hit an older Worker during rollout. Mail APIs and access policies are unchanged.
 
 - perf: |Mail and search| Added optional post-delivery summaries, cursor backfill and progress-only responses. A D1 covering index, bounded processing and idempotent flag updates reduce repeated work. Delivery and code authorization remain independent of summaries.

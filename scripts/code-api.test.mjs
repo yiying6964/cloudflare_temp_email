@@ -319,6 +319,40 @@ test('max age and request-since independently exclude older codes', async t=>{
   assert.equal((await (await request(env,{...baseInput(),max_age_seconds:60})).json()).status,'not_found');
   assert.equal((await (await request(env,{...baseInput(),since:new Date(now()-60000).toISOString()})).json()).status,'not_found');
 });
+test('a legacy subject reference does not compete with an explicit body code', async t => {
+  const subject = 'Aisz delivery 683937 QQ1';
+  for (const code of ['480291', 'P7N2Q9']) {
+    const row = qqMail(code);
+    row.raw = row.raw.replace('Subject: Verification test', 'Subject: ' + subject);
+    const { env } = environment(t, [row]);
+    for (const input of [{ account }, { ...baseInput(), subject }]) {
+      const response = await request(env, input);
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).code, code);
+    }
+    if (code === 'P7N2Q9') {
+      const result = await (await request(env, { ...baseInput(), subject, format: 'numeric' })).json();
+      assert.equal(result.status, 'not_found');
+    }
+  }
+});
+
+test('legacy subject-only numbers, conflicting labelled subjects and competing body codes retain their meanings', async t => {
+  for (const [subject, body, status] of [
+    ['Reference 683937', 'Message without a cue', 200],
+    ['Verification code 683937', 'Your verification code is 480291', 409],
+    ['Reference 683937', 'Your verification code is 480291 or 394605', 409],
+  ]) {
+    const row = qqMail();
+    row.raw = row.raw.replace('Subject: Verification test', 'Subject: ' + subject)
+      .replace('Your verification code is: 048216', body);
+    const { env } = environment(t, [row]);
+    const response = await request(env, { ...baseInput(), subject });
+    assert.equal(response.status, status);
+    if (status === 200) assert.equal((await response.json()).code, '683937');
+  }
+});
+
 test('different codes in the latest email fail closed without falling back to an older code', async t=>{
   const latest = { ...qqMail('a01Bc2\nYour verification code is: 654321'), created_at: timestamp(now()-10000) };
   const {env}=environment(t,[qqMail('048216'),latest]);
