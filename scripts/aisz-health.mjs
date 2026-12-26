@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { databaseVersion, validateRuntimeSecrets } from './aisz-deploy.mjs';
 
-export async function checkDeployment(input, dispatch) {
+export async function checkDeployment(input, dispatch, wait = delay) {
   const secrets = validateRuntimeSecrets(input);
   const site = { 'x-custom-auth': JSON.parse(secrets.PASSWORDS)[0] };
   const admin = { ...site, 'x-admin-auth': JSON.parse(secrets.ADMIN_PASSWORDS)[0] };
@@ -26,7 +27,17 @@ export async function checkDeployment(input, dispatch) {
   const summaryQuery = { limit: 1, sync: false };
   await request('/admin/inbox/query', site, 401, summaryQuery);
   await request('/admin/inbox/sync', site, 401, { before: 1 });
-  const summary = await request('/admin/inbox/query', admin, 200, summaryQuery);
+  // During rollout separate requests may still hit the previous Worker.
+  // Retry only absent release fields, not HTTP failures or disabled settings.
+  async function rolloutRead(read, field) {
+    let result = await read();
+    for (let attempt = 0; result[field] === undefined && attempt < 10; attempt++) {
+      await wait(3000);
+      result = await read();
+    }
+    return result;
+  }
+  const summary = await rolloutRead(() => request('/admin/inbox/query', admin, 200, summaryQuery), 'storage');
   assert.ok(Array.isArray(summary.results) && summary.results.length <= 1
     && summary.results.every(row => !('raw' in row) && !('raw_blob' in row) && !('metadata' in row)),
     'Expected lightweight inbox entries only');
@@ -34,7 +45,7 @@ export async function checkDeployment(input, dispatch) {
     'Incorrect inbox counters');
   assert.ok(Number.isSafeInteger(summary.storage?.bytes) && summary.storage.bytes > 0,
     'Missing D1 storage metadata');
-  const config = await request('/admin/worker/configs', admin);
+  const config = await rolloutRead(() => request('/admin/worker/configs', admin), 'ENABLE_INBOX_ON_RECEIVE');
   assert.equal(config.DISABLE_ADMIN_PASSWORD_CHECK, false);
   assert.equal(config.ENABLE_PRIVATE_INBOX, true);
   assert.equal(config.ENABLE_INBOX_ON_RECEIVE, true);

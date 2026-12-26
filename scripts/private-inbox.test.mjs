@@ -60,8 +60,17 @@ test('post-deployment smoke check exercises the real routes locally without inde
     db.prepare("INSERT INTO settings (key,value) VALUES ('db_version',?)").bind(databaseVersion),
     seedMail(db, qqMail('Synthetic local sample', 'Not included in logs', address)),
   ]);
-  const status = await checkDeployment(secrets, (path, options) =>
-    mf.dispatchFetch('http://localhost' + path, options));
+  let waits = 0;
+  let previousConfig = true;
+  const status = await checkDeployment(secrets, async (path, options) => {
+    const res = await mf.dispatchFetch('http://localhost' + path, options);
+    if (path !== '/admin/worker/configs' || !previousConfig) return res;
+    previousConfig = false;
+    const config = await res.json();
+    delete config.ENABLE_INBOX_ON_RECEIVE;
+    return Response.json(config);
+  }, async () => { waits++; });
+  assert.equal(waits, 1);
   assert.equal(status.status, 'healthy');
   assert.equal(status.mailCount, 1);
   assert.equal(status.pendingSummaries, 1);

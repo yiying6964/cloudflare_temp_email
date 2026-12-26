@@ -8,6 +8,8 @@
 
 ## v1.15.0(main)
 
+- fix: |Deployment health| Briefly recheck missing release fields when requests hit an older Worker during rollout. Mail APIs and access policies are unchanged.
+
 - perf: |Mail and search| Added optional post-delivery summaries, cursor backfill and progress-only responses. A D1 covering index, bounded processing and idempotent flag updates reduce repeated work. Delivery and code authorization remain independent of summaries.
 - feat: |Private inbox| Added compact rows, combined folder and source selection, literal highlights, sender address search, pausable indexing and storage navigation. Offline polling pauses; removing a message keeps the reader near its previous position.
 - fix: |Privacy and compatibility| Restricted admin headers, disabled caching of private responses, removed message bodies from RPC logs, and used secure randomness for new mailbox passwords. Existing passwords are unchanged. Code checkpoints now exclude pre-existing rows before fetching bodies.
