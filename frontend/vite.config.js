@@ -12,6 +12,16 @@ import wasm from "vite-plugin-wasm";
 export default defineConfig({
   build: {
     outDir: './dist',
+    rollupOptions: {
+      output: {
+        // Keep stable runtime modules cacheable across inbox and locale edits.
+        // Do not pull in lazy page dependencies via the shared chunk.
+        onlyExplicitManualChunks: true,
+        manualChunks(id) {
+          if (/\/node_modules\/(?:@vue|vue|vue-router|vue-i18n|@intlify|axios)\//.test(id)) return 'runtime'
+        },
+      },
+    },
   },
   plugins: [
     vue(),

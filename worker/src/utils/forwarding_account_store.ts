@@ -1,4 +1,5 @@
 import { Context } from 'hono';
+import type { RawMailRow } from '../models';
 import { FORWARDING_ACCOUNT_PREFIX, ForwardingAccount, identifyForwardingAccount, normalizeForwardingAccount } from './forwarding_account';
 
 export async function loadForwardingAccounts(c: Context<HonoCustomType>): Promise<ForwardingAccount[]> {
@@ -16,11 +17,11 @@ export async function loadForwardingAccounts(c: Context<HonoCustomType>): Promis
     return accounts;
 }
 
-export async function annotateMailList(c: Context<HonoCustomType>, response: Response) {
-    if (response.status !== 200) return response;
-    const data = await response.json() as { results: Record<string, unknown>[]; count: number };
-    const accounts = await loadForwardingAccounts(c);
-    return c.json({ ...data, results: data.results.map(row => ({
-        ...row, ...identifyForwardingAccount(row, accounts)
-    })) });
+// Share a single labels read only within this page; never cache across tenants.
+export function annotateMailList(c: Context<HonoCustomType>) {
+    let accounts: Promise<ForwardingAccount[]> | undefined;
+    return async (row: RawMailRow) => {
+        accounts ??= loadForwardingAccounts(c);
+        return { ...row, ...identifyForwardingAccount(row, await accounts) };
+    };
 }

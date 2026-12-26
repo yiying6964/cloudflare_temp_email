@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { ArrowBackRound, ChevronLeftRound, ChevronRightRound, DraftsOutlined, ErrorOutlineRound,
-    MarkEmailReadOutlined, MarkEmailUnreadOutlined, StarRound, StarBorderRound } from '@vicons/material';
+    MarkEmailReadOutlined, MarkEmailUnreadOutlined, StarRound, StarBorderRound, SearchRound } from '@vicons/material';
 import { useGlobalState } from '@/store';
 import { useScopedI18n } from '@/i18n/app';
 import MailContentRenderer from '@/components/MailContentRenderer.vue';
@@ -78,7 +78,12 @@ defineExpose({ focus: () => reader.value?.focus({ preventScroll: true }) });
                         <div class="ib-person" :class="'tone-' + avatarTone(sender.address)" aria-hidden="true">{{ sender.initial }}</div>
                         <div class="sender-text">
                             <strong dir="auto">{{ sender.name }}</strong>
-                            <span v-if="sender.address && sender.address !== sender.name" dir="ltr">{{ sender.address }}</span>
+                            <button v-if="sender.address.includes('@') && sender.address.length <= 128"
+                                type="button" class="sender-search" :title="t('searchSender')" :disabled="disabled"
+                                :aria-label="t('searchSender') + ': ' + sender.address" @click="box.change({ q: sender.address })">
+                                <span dir="ltr">{{ sender.address }}</span><n-icon :component="SearchRound" />
+                            </button>
+                            <span v-else-if="sender.address && sender.address !== sender.name" dir="ltr">{{ sender.address }}</span>
                         </div>
                         <time>{{ received }}</time>
                     </div>
@@ -117,6 +122,9 @@ h2 { margin: 0 0 22px; font-size: clamp(20px, 2vw, 26px); font-weight: 650; colo
 .sender-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px;
     color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
 .sender-text strong { font-weight: 600; color: var(--ink); font-size: 15px; }
+.sender-search { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; max-width: 100%; }
+.sender-search .n-icon { font-size: 15px; }
+.sender-search:hover { color: var(--accent); text-decoration: underline; }
 time { color: var(--muted); white-space: nowrap; align-self: flex-start; margin-top: 2px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .source-line { margin: 14px 0 0 54px; display: flex; align-items: baseline; gap: 7px; font-size: 13px; line-height: 1.65; }
 .source-line .ib-dot { background: var(--spot); }

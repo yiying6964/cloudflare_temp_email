@@ -1,14 +1,14 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
 import { LockOutlined, VisibilityOffOutlined, VisibilityOutlined, EastRound, MailOutlineRound } from '@vicons/material';
 import { useScopedI18n } from '@/i18n/app';
 import { useGlobalState } from '@/store';
 import { api } from '@/api';
 import { getRouterPathWithLang, hashPassword } from '@/utils';
-import Turnstile from '@/components/Turnstile.vue';
 import InboxBrand from './InboxBrand.vue';
 import InboxUtilities from './InboxUtilities.vue';
 
+const Turnstile = defineAsyncComponent(() => import('@/components/Turnstile.vue'));
 const { t, locale } = useScopedI18n('views.admin.Inbox');
 const { t: admin } = useScopedI18n('views.Admin');
 const { t: header } = useScopedI18n('views.Header');

@@ -15,3 +15,6 @@ CREATE TABLE IF NOT EXISTS aisz_inbox (
 CREATE INDEX IF NOT EXISTS idx_aisz_inbox_source ON aisz_inbox(forwarding_account, mail_id);
 
 CREATE INDEX IF NOT EXISTS idx_aisz_inbox_starred ON aisz_inbox(mail_id) WHERE starred = 1;
+
+-- Keep overview scans away from the MIME payload and its overflow pages.
+CREATE INDEX IF NOT EXISTS idx_aisz_mail_overview ON raw_mails(id, address, created_at, is_unread);

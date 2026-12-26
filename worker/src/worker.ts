@@ -60,6 +60,11 @@ app.use('/*', async (c, next) => {
 		return c.env.ASSETS.fetch(url);
 	}
 
+	// Mail, credentials and admin settings must not be reused from HTTP caches.
+	if (c.req.path.startsWith('/admin/') || c.req.path.startsWith('/api/')
+		|| c.req.path.startsWith('/user_api/') || c.req.path === '/open_api/settings') {
+		c.header('Cache-Control', 'private, no-store');
+	}
 	// save language in context
 	const lang = c.req.raw.headers.get("x-lang");
 	if (lang) { c.set("lang", lang); }

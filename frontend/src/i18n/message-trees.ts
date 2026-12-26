@@ -66,11 +66,3 @@ export const sourceMessages = {
 export async function loadMessages(locale: AdditionalLocale) {
   return expandMessages(await additionalLocales[locale]())
 }
-
-export const getLocalizedMessage = (
-  locale: AdditionalLocale,
-  namespace: MessageNamespace,
-  key: string,
-) => {
-  return additionalLocaleSources[locale][`${namespace}.${key}`]
-}

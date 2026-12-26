@@ -26,7 +26,8 @@ export function sourceList(groups) {
         const label = row.account_label?.trim();
         let group = sources.get(address);
         if (!group) {
-            group = { address, label: label && label.toLowerCase() !== address ? label : '', total: 0, unread: 0 };
+            group = { address, label: label && label.toLowerCase() !== address ? label : '',
+                total: 0, unread: 0, starred: 0, attachments: 0 };
             sources.set(address, group);
         } else if (label !== group.label) {
             // A label can be scoped to a receiving address, never borrow another account's name.
@@ -34,9 +35,22 @@ export function sourceList(groups) {
         }
         group.total += row.total;
         group.unread += row.unread;
+        group.starred += row.starred ?? 0;
+        group.attachments += row.attachments ?? 0;
         if (row.latest_at && (!group.latest || row.latest_at > group.latest)) group.latest = row.latest_at;
     }
     return [...sources.values()];
+}
+
+export function selectSource(filters, address) {
+    return {
+        account: filters.account === address ? '' : address,
+        folder: filters.folder === 'unknown' ? 'all' : filters.folder,
+    };
+}
+
+export function selectFolder(filters, folder) {
+    return { folder, account: folder === 'unknown' || folder === 'all' ? '' : filters.account };
 }
 
 export function avatarTone(name = '') {

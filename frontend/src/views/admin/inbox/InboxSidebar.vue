@@ -5,12 +5,14 @@ import { InboxOutlined, MarkEmailUnreadOutlined, StarBorderRound, AttachFileRoun
     SettingsOutlined, ContentCopyRound, SearchRound, BarChartRound, CloseRound, InfoOutlined } from '@vicons/material';
 import { useScopedI18n } from '@/i18n/app';
 import { useGlobalState } from '@/store';
-import { formatDate, sourceTone } from './inbox-utils';
+import { formatDate, sourceTone, selectSource, selectFolder } from './inbox-utils';
+import { storageLimits, storageStatus, displayBytes } from '../d1-storage';
 
 const props = defineProps({ box: { type: Object, required: true }, drawer: Boolean });
 const emit = defineEmits(['close', 'settings', 'filter']);
 const { t } = useScopedI18n('views.admin.Inbox');
 const { t: admin } = useScopedI18n('views.Admin');
+const { t: database } = useScopedI18n('views.admin.DatabaseManager');
 const { t: copy } = useScopedI18n('components.AiExtractInfo');
 const { useUTCDate } = useGlobalState();
 const message = useMessage();
@@ -21,8 +23,21 @@ const folders = computed(() => [
     ['starred', StarBorderRound], ['attachments', AttachFileRound], ['unknown', HelpOutlineRound],
 ]);
 const accounts = computed(() => {
-    const value = term.value.trim().toLowerCase();
+    const value = props.box.sources.length > 6 ? term.value.trim().toLowerCase() : '';
     return props.box.sources.filter(item => !value || item.address.includes(value) || item.label.toLowerCase().includes(value));
+});
+const currentSource = computed(() => props.box.sources.find(row => row.address === props.box.filters.account));
+const sourceField = computed(() => ['all', 'unknown'].includes(props.box.filters.folder) ? 'total' : props.box.filters.folder);
+function folderCount(key) {
+    if (props.box.filters.account && key !== 'all' && key !== 'unknown') return currentSource.value?.[key] ?? 0;
+    return props.box.overview.counts[key] ?? '';
+}
+const storage = computed(() => {
+    const { bytes, plan } = props.box.overview.storage || {};
+    if (!Number.isSafeInteger(bytes) || bytes < 0) return null;
+    const limit = Object.hasOwn(storageLimits, plan) ? storageLimits[plan] : null;
+    const ratio = limit ? bytes / limit * 100 : 0;
+    return { bytes, limit, ratio, status: storageStatus(ratio) };
 });
 const destination = computed(() => props.box.filters.address || (props.box.overview.addresses.length === 1
     ? props.box.overview.addresses[0] : ''));
@@ -54,11 +69,11 @@ async function copyDestination() {
         <div class="side-content">
             <nav class="folders" :aria-label="t('title')">
                 <button v-for="[key, icon] in folders" :key="key" class="side-item" type="button"
-                    :aria-current="!box.filters.account && box.filters.folder === key ? 'page' : undefined"
-                    :disabled="box.busy" @click="emit('filter', { folder: key, account: '' })">
+                    :aria-current="box.filters.folder === key && (!box.filters.account || key !== 'all') ? 'page' : undefined"
+                    :disabled="box.busy" @click="emit('filter', selectFolder(box.filters, key))">
                     <n-icon :component="icon" />
                     <span class="ib-truncate">{{ t(key) }}</span>
-                    <span class="count">{{ box.overview.counts[key] ?? '' }}</span>
+                    <span class="count">{{ folderCount(key) }}</span>
                 </button>
             </nav>
 
@@ -78,13 +93,13 @@ async function copyDestination() {
                 <button v-for="item in accounts" :key="item.address" class="side-item source" type="button"
                     :class="'tone-' + sourceTone(item.address)" :aria-current="item.address === box.filters.account ? 'page' : undefined"
                     :title="accountHint(item)" :disabled="box.busy"
-                    @click="emit('filter', { account: item.address, folder: 'all' })">
+                    @click="emit('filter', selectSource(box.filters, item.address))">
                     <span class="source-marker"><span class="ib-dot" /></span>
                     <span class="account-name">
                         <span class="ib-truncate">{{ item.label || item.address }}</span>
                         <span v-if="item.label" class="ib-truncate email">{{ item.address }}</span>
                     </span>
-                    <span class="count">{{ item.total }}</span>
+                    <span class="count">{{ item[sourceField] }}</span>
                 </button>
                 <p v-if="!accounts.length && !box.loading">{{ t(term ? 'noSourcesMatch' : 'noSources') }}</p>
             </nav>
@@ -97,6 +112,15 @@ async function copyDestination() {
                     <n-icon :component="ContentCopyRound" />
                 </button>
             </div>
+            <button v-if="storage" type="button" class="capacity" :class="storage.status"
+                :title="database('storage_tip')" @click="emit('settings', 'qucickSetup')">
+                <span class="capacity-title">
+                    <span>{{ database('storage_title') }}</span>
+                    <strong v-if="storage.limit">{{ storage.ratio.toFixed(2) }}%</strong>
+                </span>
+                <span v-if="storage.limit" class="track"><span :style="{ width: Math.min(storage.ratio, 100) + '%' }" /></span>
+                <span>{{ displayBytes(storage.bytes) }}<template v-if="storage.limit"> / {{ displayBytes(storage.limit) }}</template></span>
+            </button>
             <button type="button" class="side-item" @click="emit('settings', 'statistics')">
                 <n-icon :component="BarChartRound" /> {{ admin('statistics') }}
             </button>
@@ -143,7 +167,18 @@ nav { display: grid; gap: 4px; }
     margin-top: 6px; min-height: 22px; color: var(--text); font-size: 13px; }
 .destination button:hover { color: var(--accent); }
 .destination .n-icon { font-size: 15px; }
-@media (max-height: 760px) {
+.capacity { --meter: var(--dot); display: grid; width: 100%; gap: 5px; padding: 8px 12px;
+    border-radius: 8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.capacity:hover { background: var(--hover); }
+.capacity.warning { --meter: var(--star); }
+.capacity.error { --meter: var(--danger); }
+.capacity-title { display: flex; justify-content: space-between; gap: 5px; color: var(--text); }
+.capacity-title strong { font-weight: 600; }
+.capacity.error strong { color: var(--danger); }
+.track { height: 5px; background: var(--line); overflow: hidden; border-radius: 4px; }
+.track span { display: block; height: 100%; background: var(--meter); border-radius: inherit; }
+@media (max-height: 820px) {
+    .capacity { gap: 3px; padding-block: 3px 6px; }
     .side-content { padding-top: 16px; }
     .folders .side-item { min-height: 38px; }
     .source-heading { margin-top: 13px; padding-top: 12px; }
@@ -155,5 +190,6 @@ nav { display: grid; gap: 4px; }
     .side-content { padding-top: 10px; }
     .side-footer { padding-block: 4px; }
     .destination { display: none; }
+    .capacity:not(.warning, .error) { display: none; }
 }
 </style>

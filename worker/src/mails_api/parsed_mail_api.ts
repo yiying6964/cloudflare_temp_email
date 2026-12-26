@@ -31,15 +31,12 @@ const listParsedMails = async (c: Context<HonoCustomType>) => {
     if (!address) return c.json({ "error": "No address" }, 400);
     const { limit, offset } = c.req.query();
     if (Number.parseInt(offset) <= 0) updateAddressUpdatedAt(c, address);
-    const listRes = await annotateMailList(c, await handleMailListQuery(c,
+    const annotate = annotateMailList(c);
+    return handleMailListQuery(c,
         `SELECT * FROM raw_mails where address = ?`,
         `SELECT count(*) as count FROM raw_mails where address = ?`,
-        [address], limit, offset
-    ));
-    if (listRes.status !== 200) return listRes;
-    const { results, count } = await listRes.json() as { results: Record<string, unknown>[], count: number };
-    const parsed = await Promise.all(results.map(toParsedMailRow));
-    return c.json({ results: parsed, count });
+        [address], limit, offset, undefined, async row => toParsedMailRow(await annotate(row))
+    );
 };
 
 const getParsedMail = async (c: Context<HonoCustomType>) => {

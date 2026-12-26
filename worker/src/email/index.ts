@@ -1,11 +1,12 @@
 import { Context } from "hono";
 
-import { getJsonSetting, normalizeAddressDomain } from "../utils";
+import { getBooleanValue, getJsonSetting, normalizeAddressDomain } from "../utils";
 import { sendMailToTelegram } from "../telegram_api";
 import { auto_reply } from "./auto_reply";
 import { isBlocked } from "./black_list";
 import { triggerWebhook, triggerAnotherWorker } from "../common";
-import { commonParseMail } from "../utils/mail_parser";
+import { privateInboxEnabled } from "../inbox/config";
+import { indexMessages } from "../inbox/projection";
 import { check_if_junk_mail } from "./check_junk";
 import { remove_attachment_if_need } from "./check_attachment";
 import { extractEmailInfo } from "../mail_ai_processing/ai_extract";
@@ -43,9 +44,10 @@ async function receiveEmail(
         console.error("check junk mail error", error);
     }
 
-    // check if unknown address mail
+    // Admission and forwarding must use the same per-delivery settings snapshot.
+    let emailRuleSettings: EmailRuleSettings | null = null;
     try {
-        const emailRuleSettings = await getJsonSetting<EmailRuleSettings>(
+        emailRuleSettings = await getJsonSetting<EmailRuleSettings>(
             { env: env } as Context<HonoCustomType>, CONSTANTS.EMAIL_RULE_SETTINGS_KEY
         );
         if (emailRuleSettings?.blockReceiveUnknowAddressEmail) {
@@ -80,7 +82,8 @@ async function receiveEmail(
     // forward email
     const { deleteOriginal: deleteAfterForward } = allowForward
         ? await forwardEmail(message, env, rawEmail,
-            (targetMessage, onTargetStored) => receiveEmail(targetMessage, env, ctx, false, onTargetStored))
+            (targetMessage, onTargetStored) => receiveEmail(targetMessage, env, ctx, false, onTargetStored),
+            emailRuleSettings)
         : { deleteOriginal: false };
 
     // AI email content extraction
@@ -107,15 +110,13 @@ async function receiveEmail(
 
     // trigger another worker
     try {
-        const parsedEmail = (await commonParseMail(parsedEmailContext));
-        const parsedText = parsedEmail?.text ?? ""
         const rpcEmail: RPCEmailMessage = {
             from: message.from,
             to: toAddress,
             rawEmail: rawEmail,
             headers: message.headers
         }
-        await triggerAnotherWorker({ env: env } as Context<HonoCustomType>, rpcEmail, parsedText);
+        await triggerAnotherWorker({ env: env } as Context<HonoCustomType>, rpcEmail, parsedEmailContext);
     } catch (error) {
         console.error("trigger another worker error", error);
     }
@@ -123,8 +124,16 @@ async function receiveEmail(
     // auto reply email
     if (allowForward) await auto_reply(message, env, toAddress);
 
-    const shouldDeleteMail = deleteAfterForward;
-    if (shouldDeleteMail && storedMailId) await deleteRawMail(env, storedMailId, toAddress);
+    if (deleteAfterForward) {
+        await deleteRawMail(env, storedMailId, toAddress);
+    } else if (getBooleanValue(env.ENABLE_INBOX_ON_RECEIVE) && privateInboxEnabled(env)
+        && message.rawSize <= 512 * 1024) {
+        // Only after delivery has completed. A failed preview or a large mail
+        // is handled by the resumable admin sync, never by rejecting delivery.
+        ctx.waitUntil(indexMessages(env.DB, [storedMailId]).catch(() => {
+            console.warn("Inbox preview deferred to admin sync");
+        }));
+    }
 }
 
 async function email(message: ForwardableEmailMessage, env: Bindings, ctx: ExecutionContext): Promise<void> {

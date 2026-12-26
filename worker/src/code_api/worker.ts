@@ -120,11 +120,15 @@ async function handle(request: Request, env: CodeEnv): Promise<Response> {
         || typeof format !== 'string' || !['auto', 'numeric', 'mixed', 'letters'].includes(format)) return json({ status: 'invalid_request' }, 400);
     if (strict && Boolean(sender) !== Boolean(subject)) return json({ status: 'invalid_request' }, 400);
     const cutoff = Math.max(requestedSince === undefined ? 0 : Date.parse(requestedSince), now - Number(maxAge) * 1000, checkpoint ? Date.parse(checkpoint.not_before) : 0);
+    if (cutoff > now) return json({ status: 'not_found', retry_after: 5 });
     const since = new Date(cutoff).toISOString();
-    // Only SELECTs against the existing mail table. No read-status changes or cleanup.
-    const metadata = await env.DB.prepare('SELECT id, coalesce(length(CAST(raw AS BLOB)), 0) + coalesce(length(raw_blob), 0) AS bytes '
-        + 'FROM raw_mails INDEXED BY idx_raw_mails_created_at WHERE address = ? AND created_at >= ? AND created_at <= ? ORDER BY created_at DESC, id DESC LIMIT ?')
-        .bind(policy.destination, sqlTime(cutoff), sqlTime(now), MAX_ROWS + 1).all<{ id: number; bytes: number }>();
+    // Check lengths without copying raw text into a BLOB. Pre-checkpoint
+    // messages can never qualify, even if their timestamps are in the future.
+    const metadata = await env.DB.prepare(`SELECT id, coalesce(octet_length(raw), 0) + coalesce(length(raw_blob), 0) AS bytes
+        FROM raw_mails INDEXED BY idx_raw_mails_created_at WHERE address = ? AND created_at >= ? AND created_at <= ?
+        ${checkpoint ? 'AND id > ?' : ''} ORDER BY created_at DESC, id DESC LIMIT ?`)
+        .bind(policy.destination, sqlTime(cutoff), sqlTime(now), ...(checkpoint ? [checkpoint.after_id] : []), MAX_ROWS + 1)
+        .all<{ id: number; bytes: number }>();
     if (!metadata.success) throw new Error('Read failed');
     if (metadata.results.length > MAX_ROWS || metadata.results.reduce((sum, row) => sum + row.bytes, 0) > MAX_BYTES) throw new ScanLimit();
     if (!metadata.results.length) return json({ status: 'not_found', retry_after: 5 });

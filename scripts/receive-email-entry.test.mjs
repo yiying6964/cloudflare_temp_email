@@ -12,6 +12,7 @@ const mocks = {
   'mimetext': 'export const createMimeMessage = () => { throw Error("not used by inbound mail"); };',
   '../utils': 'export const getBooleanValue = v => v === true || v === "true"; export const normalizeAddressDomain = v => v; export const getJsonSetting = async () => null;',
   '../gzip': 'export const compressText = async () => { throw Error("not enabled"); };',
+  '../inbox/projection': 'export const indexMessages = async () => { throw Error("not enabled"); };',
   '../telegram_api': 'export const sendMailToTelegram = async () => globalThis.mailEffects.push("telegram");',
   './auto_reply': 'export const auto_reply = async () => globalThis.mailEffects.push("reply");',
   './black_list': 'export const isBlocked = async () => false;',

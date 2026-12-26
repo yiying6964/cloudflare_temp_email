@@ -4,8 +4,7 @@ import axios from 'axios'
 
 import i18n from '../i18n'
 import { getFingerprint } from '../utils/fingerprint'
-import { safeBearerHeader, safeHeaderValue } from '../utils/headers'
-import { sanitizeHtml } from '../utils/sanitize-html'
+import { needsAdminHeader, requestPathname, safeBearerHeader, safeHeaderValue } from '../utils/headers'
 import { APP_CONFIG } from '../config'
 import { createUserAccessTokenInterceptor } from './user-access-token-interceptor'
 import { ErrorCode } from './error-codes'
@@ -34,6 +33,7 @@ const interceptResponse = async (path, response) => {
 };
 
 const apiFetch = async (path, options = {}) => {
+    const pathname = requestPathname(path);
     const showLoading = options.showLoading !== false;
     if (showLoading && ++activeRequests === 1) loading.value = true;
     try {
@@ -55,7 +55,7 @@ const apiFetch = async (path, options = {}) => {
         const customAuthHeader = safeHeaderValue(auth.value);
         if (customAuthHeader) headers['x-custom-auth'] = customAuthHeader;
         const adminAuthHeader = safeHeaderValue(adminAuth.value);
-        if (adminAuthHeader) headers['x-admin-auth'] = adminAuthHeader;
+        if (adminAuthHeader && needsAdminHeader(pathname)) headers['x-admin-auth'] = adminAuthHeader;
         const authorizationHeader = safeBearerHeader(jwt.value);
         if (authorizationHeader) headers['Authorization'] = authorizationHeader;
 
@@ -144,14 +144,13 @@ const getOpenSettings = async (message, notification) => {
             && (openSettings.value.announcement != announcement.value
                 || openSettings.value.alwaysShowAnnouncement)
         ) {
-            announcement.value = openSettings.value.announcement;
-            notification?.info({
-                content: () => {
-                    return h("div", {
-                        innerHTML: sanitizeHtml(announcement.value)
-                    });
-                }
-            });
+            const text = openSettings.value.announcement;
+            if (notification) {
+                const { sanitizeHtml } = await import('../utils/sanitize-html');
+                const safe = sanitizeHtml(text);
+                notification.info({ content: () => h('div', { innerHTML: safe }) });
+            }
+            announcement.value = text;
         }
         openSettings.value.fetched = true;
         return true;

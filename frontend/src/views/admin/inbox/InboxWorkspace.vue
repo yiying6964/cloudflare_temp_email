@@ -14,9 +14,9 @@ import InboxUtilities from './InboxUtilities.vue';
 import InboxSearch from './InboxSearch.vue';
 import InboxSidebar from './InboxSidebar.vue';
 import InboxList from './InboxList.vue';
-import InboxReader from './InboxReader.vue';
 
 const box = useInbox();
+const InboxReader = defineAsyncComponent(() => import('./InboxReader.vue'));
 const Appearance = defineAsyncComponent(() => import('../../common/Appearance.vue'));
 const preferences = ref(false);
 const { t } = useScopedI18n('views.admin.Inbox');
@@ -102,11 +102,9 @@ watch(mailListView, value => {
 watch(() => box.split, split => {
     if (split && !box.active && box.rows.length) box.open(box.rows[0]);
 });
-watch(onlyReader, async value => {
-    if (!value) return;
-    await nextTick();
-    reader.value?.focus();
-});
+watch([onlyReader, reader], ([visible, pane]) => {
+    if (visible) pane?.focus();
+}, { flush: 'post' });
 
 useEventListener(document, 'keydown', event => {
     if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey

@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inboxAddress, localMailWorker, seedMail, sqlTime, testAuth } from './fixtures/private-inbox.mjs';
+import { databaseVersion } from './aisz-deploy.mjs';
 
 // Local-only preview: ephemeral D1, invented senders and documents, no account credentials.
 const frontend = new URL('../frontend/', import.meta.url);
@@ -61,6 +62,17 @@ function example(i) {
 }
 async function populate(worker) {
   const { db, request } = worker;
+  await db.prepare("INSERT INTO settings (key, value) VALUES ('admin-config:d1_storage_plan','free'), ('db_version',?)")
+    .bind(databaseVersion).run();
+  const backlog = process.argv.includes('--backlog') ? 937 : 0;
+  if (backlog) {
+    // Keep the newest demo items readable while exercising a long catch-up.
+    const sample = example(36);
+    await db.prepare(`WITH RECURSIVE ids(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM ids WHERE n < ?)
+      INSERT INTO raw_mails (source,address,raw,message_id,is_unread,created_at)
+      SELECT ?, ?, ? || n, 'demo-' || n, 0, ? FROM ids`)
+      .bind(backlog, sample.source, inboxAddress, sample.raw, sample.created).run();
+  }
   await db.batch(Array.from({ length: 36 }, (_, i) => seedMail(db, example(35 - i))));
   for (const [index, label] of ['工作邮箱', '个人邮箱', '备用邮箱'].entries()) {
     const result = await request('/admin/forwarding_accounts', { address: inboxAddress, source: accounts[index], label });
@@ -71,7 +83,7 @@ async function populate(worker) {
     if (!response.ok) throw new Error('Could not index sample mail');
     await response.json();
   }
-  await db.prepare('UPDATE aisz_inbox SET starred = 1 WHERE mail_id IN (35,32,28,13,8)').run();
+  await db.prepare('UPDATE aisz_inbox SET starred = 1 WHERE mail_id - ? IN (35,32,28,13,8)').bind(backlog).run();
 }
 
 const worker = await localMailWorker();

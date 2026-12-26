@@ -1,14 +1,15 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
-import { useEventListener, useIntervalFn, useMediaQuery } from '@vueuse/core';
+import { useEventListener, useMediaQuery } from '@vueuse/core';
 import { useMessage } from 'naive-ui';
 import { useScopedI18n } from '@/i18n/app';
 import { useGlobalState } from '@/store';
 import { api } from '@/api';
 import { processItem, releaseAttachments } from '@/utils/email-parser';
 import { defaultFilters, entryRef, sourceList, attachmentsForDownload } from './inbox-utils';
+import { backfill, MAX_ROUNDS } from './backfill';
 
 const BASE = '/admin/inbox';
-const MAX_SYNC_PASSES = 8;
+const LEGACY_SYNC_PASSES = 8;
 const MAX_EXPORT_BYTES = 24 * 1024 * 1024;
 const FULL_REFRESH_MS = 5 * 60 * 1000;
 
@@ -23,11 +24,15 @@ export function useInbox() {
     const rows = computed(() => overview.value.results);
     const loading = ref(false);
     const syncing = ref(false);
+    const syncPaused = ref(false);
+    const remaining = ref(0);
+    const offline = ref(navigator.onLine === false);
     const loadFailed = ref(false);
     const lastSync = ref(null);
     const newMail = ref(false);
     const selected = ref([]);
-    const selection = computed(() => rows.value.filter(row => selected.value.includes(row.entry_key)));
+    const selectedKeys = computed(() => new Set(selected.value));
+    const selection = computed(() => rows.value.filter(row => selectedKeys.value.has(row.entry_key)));
     const selecting = ref(false);
     const mutating = ref(false);
     const downloading = ref(false);
@@ -109,9 +114,16 @@ export function useInbox() {
         selected.value = selection.value.length === rows.value.length ? [] : rows.value.map(row => row.entry_key);
     }
 
+    function pauseSync() {
+        if (!syncing.value || !overview.value.pending) return;
+        syncPaused.value = true;
+        listRequest?.abort();
+        syncing.value = loading.value = false;
+    }
+
     // A request owns both its data and its loading flag. Slow earlier responses must
     // not replace a newer account, selected message, or a page of search results.
-    async function load({ sync = false, background = false, focus = '', reset = false } = {}) {
+    async function load({ sync = false, background = false, focus = '', reset = false, nearby = 0 } = {}) {
         if (disposed) return;
         listRequest?.abort();
         const request = listRequest = new AbortController();
@@ -124,6 +136,7 @@ export function useInbox() {
         }
         loading.value = !background;
         syncing.value = sync;
+        remaining.value = overview.value.pending;
         loadFailed.value = false;
         if (reset) {
             clearDetail();
@@ -149,28 +162,45 @@ export function useInbox() {
                 const maxPage = Math.max(1, Math.ceil(result.count / input.limit));
                 if (input.page > maxPage) {
                     input.page = filters.page = maxPage;
+                    nearby = input.limit - 1;
                     continue;
                 }
-                const kept = result.results.find(row => row.entry_key === active.value?.entry_key);
+                const keptIndex = result.results.findIndex(row => row.entry_key === active.value?.entry_key);
+                const kept = result.results[keptIndex];
                 // Never pull the current message out from under the reader on a background poll.
-                if (background && active.value && !kept) {
+                if ((background || pass > 0) && active.value && !kept) {
                     newMail.value = true;
                     return;
                 }
+                // Keep the reader stable when only the sidebar or progress changes.
+                if (kept && Object.keys(kept).length === Object.keys(active.value).length
+                    && Object.keys(kept).every(key => kept[key] === active.value[key])) {
+                    result.results[keptIndex] = active.value;
+                }
                 overview.value = result;
+                remaining.value = result.pending;
                 lastFullRefresh = Date.now();
                 loading.value = false;
                 newMail.value = false;
                 if (sync) lastSync.value = new Date();
                 if (kept && detailFailed.value && !background) void open(kept);
-                else if (kept) active.value = kept;
+                else if (kept) active.value = result.results[keptIndex];
                 else if (focus || split.value) {
-                    const next = focus === 'last' ? result.results.at(-1) : result.results[0];
+                    const next = focus === 'last' ? result.results.at(-1)
+                        : result.results[Math.min(nearby, result.results.length - 1)];
                     if (next) void open(next);
                     else clearDetail();
                 } else clearDetail();
                 focus = '';
-                if (!sync || !result.pending || ++pass >= MAX_SYNC_PASSES) break;
+                if (!sync || !result.pending || ++pass >= (result.before ? MAX_ROUNDS : LEGACY_SYNC_PASSES)) break;
+                const stopped = () => request.signal.aborted || disposed || document.hidden
+                    || offline.value || selecting.value || busy.value || syncPaused.value;
+                if (result.before) {
+                    await backfill(result, before => api.fetch(`${BASE}/sync`, {
+                        method: 'POST', body: JSON.stringify({ before }), signal: request.signal, showLoading: false,
+                    }), stopped, pending => { remaining.value = pending; });
+                }
+                if (stopped()) break;
             }
         } catch {
             if (!request.signal.aborted) loadFailed.value = true;
@@ -182,7 +212,7 @@ export function useInbox() {
     function change(patch, focus) {
         if (busy.value) return;
         Object.assign(filters, { page: 1 }, patch);
-        return load({ reset: true, focus, sync: !lastSync.value || !!overview.value.pending });
+        return load({ reset: true, focus, sync: !syncPaused.value && (!lastSync.value || !!overview.value.pending) });
     }
 
     function resetFilters() {
@@ -191,6 +221,7 @@ export function useInbox() {
 
     function refresh() {
         if (!busy.value && !selecting.value) {
+            syncPaused.value = false;
             scheduleRefresh();
             return load({ sync: true });
         }
@@ -206,6 +237,7 @@ export function useInbox() {
 
     async function runAction(action, items) {
         if (busy.value || !items.length || disposed) return;
+        const nearby = Math.max(0, activeIndex.value);
         const refs = items.map(entryRef);
         mutating.value = true;
         listRequest?.abort();
@@ -219,7 +251,7 @@ export function useInbox() {
             else if (action === 'delete' || refs.length > 1) message.success(t('updated', { count: result.changed }));
             if (action === 'delete' && refs.some(item => item.entry_key === active.value?.entry_key)) clearDetail();
             clearSelection();
-            await load();
+            await load({ nearby });
         } catch {
             if (!disposed) message.error(t('actionFailed'));
         } finally {
@@ -268,21 +300,23 @@ export function useInbox() {
         try {
             const { default: JSZip } = await import('jszip');
             const zip = new JSZip();
+            const encoder = new TextEncoder();
             let bytes = 0;
             for (const file of files) {
                 if (request.signal.aborted) return;
                 const row = await fetchOriginal(file, request.signal);
                 if (request.signal.aborted) return;
                 if (row?.id !== file.id || !row.raw) throw new Error('Missing mail');
-                bytes += new Blob([row.raw]).size;
+                const content = encoder.encode(row.raw);
+                bytes += content.byteLength;
                 if (bytes > MAX_EXPORT_BYTES) {
                     message.warning(t('exportLimit'));
                     return;
                 }
-                zip.file(file.name, row.raw);
+                zip.file(file.name, content);
                 exported.value++;
             }
-            const blob = await zip.generateAsync({ type: 'blob' });
+            const blob = await zip.generateAsync({ type: 'blob', streamFiles: true });
             if (request.signal.aborted) return;
             releaseDownload();
             download.value = { url: URL.createObjectURL(blob), name: `mail-${Date.now()}.zip` };
@@ -299,21 +333,28 @@ export function useInbox() {
         const seconds = Math.min(300, Math.max(30, Number(configAutoRefreshInterval.value) || 60));
         nextRefresh.value = Date.now() + seconds * 1000;
     }
-    function maybeRefresh() {
-        if (document.hidden || !autoRefresh.value || Date.now() < nextRefresh.value
-            || filters.page !== 1 || selecting.value || busy.value || loading.value || syncing.value
-            || (!split.value && active.value) || newMail.value || download.value
-            || document.querySelector('[role="dialog"], dialog[open], .n-popconfirm')) return;
-        scheduleRefresh();
-        void load({ sync: true, background: true });
-    }
-    const interval = useIntervalFn(maybeRefresh, 1000, { immediate: false });
-    watch([autoRefresh, configAutoRefreshInterval], ([enabled]) => {
-        scheduleRefresh();
-        if (enabled) interval.resume();
-        else interval.pause();
+    const hidden = ref(document.hidden);
+    useEventListener(document, 'visibilitychange', () => { hidden.value = document.hidden; });
+    useEventListener(window, 'offline', () => { offline.value = true; });
+    useEventListener(window, 'online', () => { offline.value = false; });
+    const canRefresh = computed(() => autoRefresh.value && !hidden.value && !offline.value
+        && filters.page === 1 && !selecting.value && !busy.value && !loading.value && !syncing.value
+        && (split.value || !active.value) && !newMail.value && !download.value && !syncPaused.value);
+    watch([autoRefresh, configAutoRefreshInterval], scheduleRefresh, { immediate: true });
+    watch([canRefresh, nextRefresh], ([enabled, due], _, onCleanup) => {
+        if (!enabled) return;
+        function poll() {
+            if (!canRefresh.value || disposed) return;
+            if (document.hidden || document.querySelector('[role="dialog"], dialog[open], .n-popconfirm')) {
+                timer = setTimeout(poll, 5000);
+                return;
+            }
+            scheduleRefresh();
+            void load({ sync: true, background: true });
+        }
+        let timer = setTimeout(poll, Math.max(0, due - Date.now()));
+        onCleanup(() => clearTimeout(timer));
     }, { immediate: true });
-    useEventListener(document, 'visibilitychange', maybeRefresh);
     onMounted(refresh);
     onBeforeUnmount(() => {
         disposed = true;
@@ -326,7 +367,8 @@ export function useInbox() {
     return reactive({
         filters, overview, sources, rows, loading, syncing, lastSync, newMail, loadFailed,
         active, detail, reading, detailFailed, activeIndex, position, totalPages, isFiltered,
-        selected, selecting, selection, mutating, busy, downloading, exported, download, split, compact,
+        selected, selectedKeys, selecting, selection, mutating, busy, downloading, exported, download, split, compact,
+        remaining, syncPaused, pauseSync, offline,
         readEnabled: computed(() => openSettings.value.enableMailReadStatus), autoRefresh,
         clearDetail, open, change, resetFilters, refresh, navigate, runAction, saveLabel,
         toggleSelection, selectPage, clearSelection, exportSelection, releaseDownload, cancelExport,

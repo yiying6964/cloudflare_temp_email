@@ -16,6 +16,7 @@ const parseSenderAddresses = (headers: Headers): string[] => {
 };
 
 export const isBlocked = async (message: Pick<ForwardableEmailMessage, "from" | "headers">, env: Bindings): Promise<boolean> => {
+    if (!env.BLACK_LIST && !env.KV) return false;
     const senders = [message.from, ...parseSenderAddresses(message.headers)];
     if (env.BLACK_LIST && env.BLACK_LIST.split(",").some(word => senders.some(sender => sender.includes(word)))) {
         return true;

@@ -12,10 +12,6 @@ vi.mock('@/utils/email-parser', () => ({ processItem: parse, releaseAttachments:
 vi.mock('@/i18n/app', () => ({ useScopedI18n: () => ({ t: key => key }) }));
 vi.mock('naive-ui', () => ({ useMessage: () => notices }));
 vi.mock('@/store', () => ({ useGlobalState: () => settings }));
-vi.mock('jszip', () => ({ default: class {
-    file() {}
-    async generateAsync() { return new Blob(['demo archive']); }
-} }));
 
 const row = (id, extra = {}) => ({
     id, entry_key: 'key-' + id, subject: 'Subject ' + id, starred: 0, is_unread: 1,
@@ -39,7 +35,7 @@ const settle = async () => {
     await vi.advanceTimersByTimeAsync(0);
     await nextTick();
 };
-let app, box, settings, fetchList, items;
+let app, box, settings, fetchList, items, syncBatch;
 async function start({ compact = false, auto = false } = {}) {
     settings.autoRefresh.value = auto;
     vi.stubGlobal('matchMedia', () => ({
@@ -61,8 +57,10 @@ beforeEach(() => {
         mailListView: ref(false), openSettings: ref({ enableMailReadStatus: true }) };
     items = [row(3), row(2), row(1)];
     fetchList = () => overview(items);
+    syncBatch = () => { throw new Error('Unexpected sync request'); };
     request.mockImplementation(async (path, options) => {
         if (path.endsWith('/query')) return fetchList(JSON.parse(options.body));
+        if (path.endsWith('/sync')) return syncBatch(JSON.parse(options.body));
         if (path.endsWith('/actions')) return { changed: JSON.parse(options.body).items.length };
         if (path.includes('?key=')) return original(Number(path.split('/').at(-1).split('?')[0]));
         if (path === '/admin/forwarding_accounts') return { success: true };
@@ -150,7 +148,7 @@ describe('private inbox data lifecycle', () => {
         expect(box.detail.id).toBe(3);
     });
 
-    it('stops a long backfill after eight passes and keeps indexed results usable', async () => {
+    it('retains the eight-pass fallback with an older server', async () => {
         let remaining = 9;
         fetchList = () => overview(items, { pending: --remaining });
         await start();
@@ -160,6 +158,71 @@ describe('private inbox data lifecycle', () => {
         expect(originals()).toHaveLength(1);
         await box.refresh();
         expect(box.overview.pending).toBe(0);
+    });
+
+    it('indexes older pages using exclusive cursors without repeatedly downloading the visible page', async () => {
+        let pending = 46;
+        let before = 200;
+        fetchList = () => {
+            pending = Math.max(0, pending - 12);
+            return overview(items, { pending, before });
+        };
+        syncBatch = vi.fn(input => {
+            expect(input).toEqual({ before });
+            pending -= 12;
+            before -= 12;
+            return { before, inserted: 12 };
+        });
+        await start();
+        expect(syncBatch).toHaveBeenCalledTimes(2);
+        expect(queryCalls()).toHaveLength(2);
+        expect(box.remaining).toBe(0);
+        expect(box.syncing).toBe(false);
+        expect(originals()).toHaveLength(1);
+    });
+
+    it('pauses backfill, keeps the list usable and ignores an aborted progress response', async () => {
+        const slow = deferred();
+        fetchList = () => overview(items, { before: 50, pending: 36 });
+        syncBatch = () => slow.promise;
+        await start({ auto: true });
+        expect(box.syncing).toBe(true);
+        const options = request.mock.calls.find(([path]) => path.endsWith('/sync'))[1];
+        box.pauseSync();
+        expect(options.signal.aborted).toBe(true);
+        slow.resolve({ before: 38, inserted: 12 });
+        await settle();
+        expect(box.remaining).toBe(36);
+        expect(box.syncing).toBe(false);
+        expect(box.detail.id).toBe(3);
+        await vi.advanceTimersByTimeAsync(60000);
+        expect(queryCalls()).toHaveLength(1);
+        await box.change({ folder: 'unread' });
+        expect(queryCalls().at(-1).sync).toBe(false);
+        fetchList = () => overview(items);
+        await box.refresh();
+        expect(box.syncPaused).toBe(false);
+        expect(box.overview.pending).toBe(0);
+        expect(box.loadFailed).toBe(false);
+    });
+
+    it('guards against non-advancing cursors and keeps the readable page on a failed sync', async () => {
+        fetchList = () => overview(items, { before: 50, pending: 36 });
+        syncBatch = () => ({ before: 50, inserted: 12 });
+        await start();
+        expect(box.loadFailed).toBe(true);
+        expect(box.active.id).toBe(3);
+        expect(queryCalls()).toHaveLength(1);
+    });
+
+    it('keeps the nearest message after a deletion instead of returning to the top', async () => {
+        await start();
+        await box.open(items[1]);
+        const removed = items[1];
+        items = [items[0], items[2]];
+        await box.runAction('delete', [removed]);
+        expect(box.active.id).toBe(1);
+        expect(box.position).toBe(2);
     });
 
     it('preserves a failed batch selection and sends only bounded entry references on retry', async () => {
@@ -195,6 +258,7 @@ describe('private inbox data lifecycle', () => {
 
     it('supports canceling an export between originals without losing the selection', async () => {
         await start({ compact: true });
+        vi.useRealTimers();
         box.selectPage();
         const first = deferred();
         request.mockReturnValueOnce(first.promise);
@@ -213,6 +277,7 @@ describe('private inbox data lifecycle', () => {
 
     it('does not accumulate ZIP object URLs when an export is repeated or dismissed', async () => {
         await start({ compact: true });
+        vi.useRealTimers();
         const create = vi.fn().mockReturnValueOnce('blob:first').mockReturnValueOnce('blob:second');
         const revoke = vi.fn();
         vi.stubGlobal('URL', { createObjectURL: create, revokeObjectURL: revoke });
@@ -225,6 +290,28 @@ describe('private inbox data lifecycle', () => {
         box.releaseDownload();
         expect(revoke.mock.calls.flat()).toEqual(['blob:first', 'blob:second']);
         expect(box.download).toBeNull();
+    });
+
+    it('round-trips original UTF-8 and CRLF bytes through the actual ZIP implementation', async () => {
+        await start({ compact: true });
+        vi.useRealTimers();
+        const create = vi.fn().mockReturnValue('blob:test');
+        vi.stubGlobal('URL', { createObjectURL: create, revokeObjectURL: vi.fn() });
+        const raw = 'Subject: 测试\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n𠮷\r\n';
+        box.toggleSelection(items[0]);
+        request.mockResolvedValueOnce({ id: items[0].id, raw });
+        await box.exportSelection();
+        expect(create).toHaveBeenCalledOnce();
+        const data = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsArrayBuffer(create.mock.calls[0][0]);
+        });
+        const { default: JSZip } = await import('jszip');
+        const zip = await JSZip.loadAsync(data, { checkCRC32: true });
+        expect(Object.keys(zip.files)).toEqual(['3.eml']);
+        expect(await zip.file('3.eml').async('string')).toBe(raw);
     });
 
     it('navigates across pages and moves off a last page emptied by removal', async () => {
@@ -257,6 +344,18 @@ describe('private inbox data lifecycle', () => {
 });
 
 describe('quiet refresh', () => {
+    it('does not poll while offline and catches up once when the network returns', async () => {
+        await start({ auto: true });
+        window.dispatchEvent(new Event('offline'));
+        await settle();
+        expect(box.offline).toBe(true);
+        await vi.advanceTimersByTimeAsync(120000);
+        expect(queryCalls()).toHaveLength(1);
+        window.dispatchEvent(new Event('online'));
+        await settle();
+        expect(queryCalls()).toHaveLength(2);
+        expect(box.offline).toBe(false);
+    });
     it('uses a head check on idle first pages, fully refreshes after five minutes and never drops a preview', async () => {
         await start({ auto: true });
         fetchList = input => input.if_head ? { unchanged: true, head: input.if_head } : overview([row(8)]);

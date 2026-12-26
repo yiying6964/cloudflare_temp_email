@@ -21,6 +21,7 @@
 | `ENABLE_USER_DELETE_EMAIL` | 文本/JSON   | 否       | 是否允许用户删除邮件                       | `false`         | `true` |
 | `ENABLE_MAIL_READ_STATUS`  | 文本/JSON   | 否       | 启用邮件已读/未读状态。启用前需要升级数据库 Schema | `false` | `true` |
 | `ENABLE_PRIVATE_INBOX` | 文本/JSON | 否 | 启用[私有统一收件箱](./feature/private-inbox.md)。先应用 `db/aisz-inbox.sql`，管理认证不可关闭。未读功能另需 `ENABLE_MAIL_READ_STATUS` | `false` | `true` |
+| `ENABLE_INBOX_ON_RECEIVE` | 文本/JSON | 否 | 私有收件箱启用时，在原件保存和投递处理结束后尝试生成摘要。原信超过 512 KiB 或处理失败时由后台刷新补建。增加每封邮件的 D1 读写和解析开销；不需要定时任务。 | `false` | `true` |
 | `ENABLE_MAIL_PROCESSING`   | 文本/JSON   | 否       | 启用[站点 AI 服务](./feature/ai-extract#mail-processing)提供的按需摘要和翻译，不影响自动提取 | `false` | `true` |
 | `MAIL_PROCESSING_PROVIDER` | 文本       | 功能开启时 | 按需摘要和翻译的站点模型服务 | 无 | `workers-ai` |
 | `MAIL_PROCESSING_MODEL`    | 文本        | 外部 API 必填 | 邮件摘要和翻译使用的模型 | 仅 Workers AI 有默认模型 | `@cf/meta/llama-3.1-8b-instruct-fast` |

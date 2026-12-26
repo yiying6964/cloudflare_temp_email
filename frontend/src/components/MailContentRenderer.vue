@@ -135,10 +135,11 @@ const renderText = computed(() => plainOnly.value || (showTextMail.value && (!pr
 const textBody = computed(() => props.mail.text || (plainOnly.value ? props.mail.message : '')
   || (props.privateView ? t('emptyBody') : ''));
 
+// Changes to the label, star or read state do not change the HTML being sanitized.
+const htmlBody = computed(() => translated.value?.html ?? props.mail.message);
 const processedMail = computed(() => {
-  const message = translated.value?.html ?? props.mail.message;
   if (plainOnly.value) return { message: '', blocked: 0 };
-  const { html, blocked } = blockRemoteContent(message, {
+  const { html, blocked } = blockRemoteContent(htmlBody.value, {
     allowRemoteImages: allowRemoteImages.value, privateView: props.privateView,
   });
   return { message: html, blocked };

@@ -40,3 +40,14 @@ export const safeBearerHeader = (jwt) => {
     const safe = safeHeaderValue(jwt);
     return safe ? `Bearer ${safe}` : undefined;
 };
+
+// The transport attaches credentials. Only accept root-relative API paths.
+export function requestPathname(path) {
+    if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')
+        || path.split(/[?#]/, 1)[0].includes('\\') || hasControlChar(path)) throw new Error('Invalid API path');
+    return new URL(path, 'https://local.invalid').pathname;
+}
+
+export function needsAdminHeader(pathname) {
+    return pathname.startsWith('/admin/') || pathname === '/telegram/get_mail';
+}

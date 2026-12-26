@@ -3,9 +3,9 @@ import { computed, defineAsyncComponent } from 'vue';
 import { useHead } from '@unhead/vue';
 import { useScopedI18n } from '@/i18n/app';
 import { useGlobalState } from '@/store';
-import InboxLogin from './InboxLogin.vue';
 import './inbox.css';
 
+const InboxLogin = defineAsyncComponent(() => import('./InboxLogin.vue'));
 const InboxWorkspace = defineAsyncComponent(() => import('./InboxWorkspace.vue'));
 const { isDark, showAdminPage, showAdminAuth, showAuth, openSettings } = useGlobalState();
 const { t } = useScopedI18n('views.admin.Inbox');

@@ -1,5 +1,21 @@
 import { describe, it, expect } from 'vitest';
-import { safeHeaderValue, safeBearerHeader } from '../headers';
+import { needsAdminHeader, requestPathname, safeHeaderValue, safeBearerHeader } from '../headers';
+
+describe('API route scope', () => {
+    it('sends admin auth only on normalized routes that consume it', () => {
+        for (const path of ['/admin/inbox/query', '/admin/address?limit=1', '/telegram/get_mail']) {
+            expect(needsAdminHeader(requestPathname(path))).toBe(true);
+        }
+        for (const path of ['/admin/../api/mails', '/user_api/settings', '/open_api/settings', '/api/mail/1?next=/admin/']) {
+            expect(needsAdminHeader(requestPathname(path))).toBe(false);
+        }
+    });
+    it('refuses non-local request paths before adding credentials', () => {
+        for (const path of ['https://example.org/', '//example.org', '/\\example.org/', '/\n/admin', null]) {
+            expect(() => requestPathname(path)).toThrow('Invalid API path');
+        }
+    });
+});
 
 describe('safeHeaderValue', () => {
     it('returns the trimmed value for safe input', () => {

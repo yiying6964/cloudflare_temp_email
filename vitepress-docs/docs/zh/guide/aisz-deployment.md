@@ -32,7 +32,9 @@
 多个原邮箱统一转发到 `inbox@in.aisz.mom`，保留原邮件，不需要每个账号一个接收地址。
 来源账号自动识别，不需要再次登记；原邮箱的转发仍须在 QQ、Gmail 等服务商处启用。打开已识别邮件的详情，点击“修改备注”即可选填昵称；留空仅显示邮箱，备注与邮箱相同时也只显示一次。
 
-本部署模板打开 `ENABLE_PRIVATE_INBOX` 和 `ENABLE_MAIL_READ_STATUS`。先备份 D1，再手动部署。脚本在核对主库后应用 `db/aisz-inbox.sql`；不会重建主库。`/admin` 的[私有统一收件箱](./feature/private-inbox.md)支持跨页搜索已整理的摘要；`/admin?view=classic` 保留原来的当前页筛选。部署后先确认邮件总数及原有账号，再检查来源、备注和转发；部署健康检查不会代为生成摘要。
+本部署模板打开 `ENABLE_PRIVATE_INBOX`、`ENABLE_INBOX_ON_RECEIVE` 和 `ENABLE_MAIL_READ_STATUS`。先备份 D1，再手动部署。脚本在核对主库后应用 `db/aisz-inbox.sql`，补建缺失的表和索引，不重建主库。`/admin` 的[私有统一收件箱](./feature/private-inbox.md)支持跨页搜索已整理的摘要；`/admin?view=classic` 保留原来的当前页筛选。部署后先核对原件数量与转发配置，再打开后台检查整理进度。部署健康检查不会代为生成摘要，也不替代真实外部转发测试。
+
+模板保留 `ENABLE_MAIL_GZIP=false`，不重压历史邮件、不启用自动清理。容量显示以管理员选择的上限为准，不调整实际计费。邮件系统及取码 Worker 使用两个独立的手动工作流。
 
 `GET /admin/forwarding_accounts` 返回已有备注项；`POST /admin/forwarding_accounts` 接收 `{address, source, label}`，label 可省略或为空字符串，清空备注不会关闭转发或影响识别。管理员只能为已存在的接收地址保存。备注保存在 D1 settings，无需迁移；已有配置保留，账号资料不写入公开源码。未识别邮件只显示“未知”，不提供手动指定来源来覆盖证据的入口。
 管理邮件接口和 `/api/parsed_mails`、`/api/parsed_mail/:id` 返回 `account_label`、`forwarding_account`、`account_status`、`account_method`。状态为 identified、unknown 或 ambiguous；后两种显示“未知”，账号字段为 null。邮箱 JWT 仍限制接收邮箱访问，但共用同一接收邮箱的原账号不构成独立安全隔离。

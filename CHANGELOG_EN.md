@@ -8,6 +8,10 @@
 
 ## v1.15.0(main)
 
+- perf: |Mail and search| Added optional post-delivery summaries, cursor backfill and progress-only responses. A D1 covering index, bounded processing and idempotent flag updates reduce repeated work. Delivery and code authorization remain independent of summaries.
+- feat: |Private inbox| Added compact rows, combined folder and source selection, literal highlights, sender address search, pausable indexing and storage navigation. Offline polling pauses; removing a message keeps the reader near its previous position.
+- fix: |Privacy and compatibility| Restricted admin headers, disabled caching of private responses, removed message bodies from RPC logs, and used secure randomness for new mailbox passwords. Existing passwords are unchanged. Code checkpoints now exclude pre-existing rows before fetching bodies.
+
 - feat: |Private inbox| Added an opt-in console and a separate D1 summary index with cross-page search, source, star, unread, attachment and date filters, split and mobile layouts, and ZIP export. The classic console remains available.
 - fix: |Mail reading| Kept the current message on refresh, guarded against stale requests and recycled IDs, released attachment URLs, fixed inline image matching and classic sent-folder navigation, and blocked remote images by default in the private view.
 - perf: |UI and deployment| Loaded locales, pages and challenges on demand and checked for new mail before background refreshes. Manual deployment now checks the additive schema, Worker types, frontend tests and local email event handling.

@@ -25,15 +25,19 @@ export async function checkDeployment(input, dispatch) {
   await request('/api/parsed_mails?limit=1&offset=0', site, 401);
   const summaryQuery = { limit: 1, sync: false };
   await request('/admin/inbox/query', site, 401, summaryQuery);
+  await request('/admin/inbox/sync', site, 401, { before: 1 });
   const summary = await request('/admin/inbox/query', admin, 200, summaryQuery);
   assert.ok(Array.isArray(summary.results) && summary.results.length <= 1
     && summary.results.every(row => !('raw' in row) && !('raw_blob' in row) && !('metadata' in row)),
     'Expected lightweight inbox entries only');
   assert.ok(Number.isInteger(summary.pending) && summary.pending >= 0 && summary.count === summary.counts?.all,
     'Incorrect inbox counters');
+  assert.ok(Number.isSafeInteger(summary.storage?.bytes) && summary.storage.bytes > 0,
+    'Missing D1 storage metadata');
   const config = await request('/admin/worker/configs', admin);
   assert.equal(config.DISABLE_ADMIN_PASSWORD_CHECK, false);
   assert.equal(config.ENABLE_PRIVATE_INBOX, true);
+  assert.equal(config.ENABLE_INBOX_ON_RECEIVE, true);
   assert.equal(config.ENABLE_MAIL_READ_STATUS, true);
   assert.equal(config.DISABLE_USER_SYSTEM, true);
   assert.equal(config.ENABLE_USER_CREATE_EMAIL, false);

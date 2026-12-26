@@ -47,13 +47,15 @@ export async function summarizeMail(row: RawMailRow) {
     return summary;
 }
 
-// Populate only on admin sync. No index or MIME work on the inbound SMTP path.
-// Rechecking the source record prevents a concurrent delete from reviving an old entry.
-export async function syncInbox(db: D1Database) {
+// The cursor is exclusive. Each pass walks past the previous batch only once.
+// A subsequent full query starts at the newest ID again to catch arrivals.
+export async function syncInbox(db: D1Database, before?: number) {
     const { results } = await db.prepare(`
-        SELECT m.id, coalesce(length(CAST(m.raw AS BLOB)), 0) + coalesce(length(m.raw_blob), 0) AS bytes
-        FROM raw_mails m WHERE NOT EXISTS (SELECT 1 FROM aisz_inbox i WHERE i.mail_id = m.id)
-        ORDER BY m.id DESC LIMIT ?`).bind(BATCH_ROWS).all<{ id: number; bytes: number }>();
+        SELECT m.id, coalesce(octet_length(m.raw), 0) + coalesce(length(m.raw_blob), 0) AS bytes
+        FROM raw_mails m WHERE ${before ? 'm.id < ? AND' : ''}
+        NOT EXISTS (SELECT 1 FROM aisz_inbox i WHERE i.mail_id = m.id)
+        ORDER BY m.id DESC LIMIT ?`).bind(...(before ? [before] : []), BATCH_ROWS)
+        .all<{ id: number; bytes: number }>();
     const ids: number[] = [];
     let bytes = 0;
     for (const row of results) {
@@ -62,9 +64,17 @@ export async function syncInbox(db: D1Database) {
         ids.push(row.id);
         bytes += row.bytes;
     }
-    if (!ids.length) return;
+    if (!ids.length) return { inserted: 0, before: null };
+    const inserted = await indexMessages(db, ids);
+    return { inserted, before: ids.at(-1)! };
+}
+
+// Always summarize the stored copy (possibly stripped or compressed). A
+// missing entry, deletion, or competing sync must not recreate any original.
+export async function indexMessages(db: D1Database, ids: number[]) {
     const rows = await db.prepare(`SELECT id, message_id, source, address, raw, raw_blob, created_at
-        FROM raw_mails WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY id DESC`)
+        FROM raw_mails WHERE id IN (${ids.map(() => '?').join(',')})
+        AND NOT EXISTS (SELECT 1 FROM aisz_inbox WHERE mail_id = raw_mails.id) ORDER BY id DESC`)
         .bind(...ids).all<RawMailRow>();
     const statements = [];
     for (const row of rows.results) {
@@ -80,5 +90,7 @@ export async function syncInbox(db: D1Database) {
             row.id, row.message_id ?? null, row.created_at ?? null, row.address ?? null, row.source ?? null
         ));
     }
-    if (statements.length) await db.batch(statements);
+    if (!statements.length) return 0;
+    const written = await db.batch(statements);
+    return written.reduce((n, result) => n + result.meta.changes, 0);
 }

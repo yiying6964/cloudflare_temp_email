@@ -50,7 +50,7 @@ export function parseInboxQuery(input: unknown): InboxQuery | null {
 }
 
 // Labels stay in settings, so edits apply to every page without rewriting messages.
-const base = 'FROM aisz_inbox i JOIN raw_mails m ON m.id = i.mail_id';
+const base = 'FROM raw_mails m JOIN aisz_inbox i ON m.id = i.mail_id';
 const joinLabels = (address: string) =>
     `LEFT JOIN settings s ON s.key = '${FORWARDING_ACCOUNT_PREFIX}' || lower(${address}) || ':' || i.forwarding_account`;
 const from = `${base} ${joinLabels('m.address')}`;
@@ -105,15 +105,21 @@ export async function queryInbox(db: D1Database, input: InboxQuery) {
         params.push(...fields.map(() => input.q));
     }
     const where = `WHERE ${clauses.join(' AND ')}`;
+    // A source/star index can supply sorted IDs directly. Otherwise let SQLite
+    // scan the narrow metadata index in ID order rather than reading MIME rows.
+    const order = input.account || input.folder === 'starred' || input.folder === 'unknown' ? 'i.mail_id' : 'm.id';
     const statements = [
-        db.prepare(`SELECT ${columns} ${from} ${where} ORDER BY i.mail_id DESC LIMIT ? OFFSET ?`)
+        db.prepare(`SELECT ${columns} ${from} ${where} ORDER BY ${order} DESC LIMIT ? OFFSET ?`)
             .bind(...params, input.limit, (input.page - 1) * input.limit),
+        // Unary + keeps SQLite from choosing the address-only index and
+        // fetching every original for is_unread. Address has TEXT affinity.
         db.prepare(`WITH grouped AS (SELECT m.address, i.forwarding_account,
             count(*) AS total, count(*) FILTER (WHERE m.is_unread = 1) AS unread,
             sum(i.starred) AS starred, count(*) FILTER (WHERE i.attachment_count > 0) AS attachments,
-            max(i.mail_id) AS latest, max(m.created_at) AS latest_at ${base} GROUP BY m.address, i.forwarding_account)
+            max(i.mail_id) AS latest, max(m.created_at) AS latest_at ${base} GROUP BY +m.address, i.forwarding_account)
             SELECT i.*, ${label} AS account_label FROM grouped i ${joinLabels('i.address')} ORDER BY i.latest DESC`),
         db.prepare(`SELECT (SELECT count(*) FROM raw_mails) AS total,
+            (SELECT value FROM settings WHERE key = 'admin-config:d1_storage_plan' AND value IN ('free','paid')) AS plan,
             (SELECT entry_key FROM aisz_inbox ORDER BY mail_id DESC LIMIT 1) AS head,
             (SELECT min(name) FROM (SELECT name FROM address LIMIT 2) HAVING count(*) = 1) AS destination`),
     ];
@@ -129,6 +135,7 @@ export async function queryInbox(db: D1Database, input: InboxQuery) {
     const pending = Math.max(0, Number(all.results[0].total) - overview.counts.all);
     return {
         results: rows.results, count: total ? Number(total.results[0].total) : overview.counts[input.folder],
+        storage: { bytes: all.meta.size_after ?? null, plan: all.results[0].plan ?? null },
         ...overview, pending, head: pending ? null : all.results[0].head ?? emptyHead,
     };
 }

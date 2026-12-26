@@ -7,7 +7,11 @@ import { spawnSync } from 'node:child_process';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const schemaSql = readFileSync(resolve(root, 'db/schema.sql'), 'utf8');
 const inboxSql = readFileSync(resolve(root, 'db/aisz-inbox.sql'), 'utf8');
-export const inboxSchema = () => schemaObjects(inboxSql);
+export function inboxSchema() {
+  // The optional covering index references the core raw_mails table.
+  const core = new Set(schemaObjects().map(object => object.name));
+  return schemaObjects(schemaSql + '\n' + inboxSql).filter(object => !core.has(object.name));
+}
 export const databaseVersion = readFileSync(resolve(root, 'worker/src/constants.ts'), 'utf8')
   .match(/DB_VERSION:\s*"(v[\d.]+)"/)[1];
 export const schemaQuery = "SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND sql IS NOT NULL ORDER BY type,name";

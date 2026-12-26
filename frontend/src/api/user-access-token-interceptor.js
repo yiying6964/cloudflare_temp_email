@@ -25,7 +25,9 @@ const matches = (path, response) => {
 };
 
 async function loadUserSettings(token, client, headers) {
-    const response = await client.get('/user_api/settings', { headers });
+    const refreshHeaders = new AxiosHeaders(headers);
+    refreshHeaders.delete('x-admin-auth');
+    const response = await client.get('/user_api/settings', { headers: refreshHeaders });
     if (response.status >= 300) {
         throw new Error(`[${response.status}]: ${response.data?.message || response.data}`);
     }

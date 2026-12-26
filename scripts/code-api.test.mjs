@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { inboxAddress, localMailWorker } from './fixtures/private-inbox.mjs';
 
 const require = createRequire(realpathSync(fileURLToPath(new URL('../worker/node_modules/wrangler/package.json', import.meta.url))));
 const { build } = require('esbuild');
@@ -76,6 +77,20 @@ test('checkpoint mode returns only new site-bound mail with stable opaque identi
   assert.equal((await (await request(f.env,input)).json()).message_id, result.message_id);
   assert.deepEqual(Object.keys(result).sort(), ['account','code','message_id','received_at','sent_at','site_origin','status']);
   assert.deepEqual(f.db.prepare('SELECT * FROM raw_mails').all(), before);
+});
+
+test('checkpoint avoids reading before the time gate or loading data already present at issuance', async t => {
+  const f = strictFixture(t);
+  f.insert('OLD001', { sent: f.time() + 10000, received: f.time() + 10000 });
+  const origin = { account, site_origin: 'https://example.com' };
+  const issued = await (await request(f.env, origin, { path: '/v1/code/checkpoint' })).json();
+  const input = { ...origin, checkpoint: issued.checkpoint };
+  const initial = f.queries.length;
+  assert.equal((await (await request(f.env, input)).json()).status, 'not_found');
+  assert.equal(f.queries.length, initial);
+  f.advance(20000);
+  assert.equal((await (await request(f.env, input)).json()).status, 'not_found');
+  assert.equal(f.queries.length, initial + 1);
 });
 
 test('checkpoint rejects stored old mail, delayed old originals, missing dates and unrelated senders', async t => {
@@ -223,6 +238,55 @@ test('correctly scoped token cannot retrieve another source, destination or weak
   assert.equal((await (await request(env)).json()).status,'not_found');
   assert.equal((await (await request(env, { account })).json()).status,'not_found');
 });
+test('local delivery, post-delivery summaries and both account-scoped readers share the same D1 without changing mail', async t => {
+  const mail = await localMailWorker({ ENABLE_INBOX_ON_RECEIVE: true }, { emailEvents: true });
+  t.after(mail.close);
+  const gmail = 'user@gmail.com';
+  const googleToken = 'aisz_code_' + 'b'.repeat(43);
+  const policies = [
+    { ...policy(), destination: inboxAddress },
+    { ...policy(), destination: inboxAddress, account: gmail, id: 'fedcba987654',
+      hash: createHash('sha256').update(googleToken).digest('hex') },
+  ];
+  const limiter = { async limit() { return { success: true }; } };
+  const env = { DB: mail.db, CODE_API_POLICIES: JSON.stringify(policies), TOKEN_LIMITER: limiter, IP_LIMITER: limiter };
+  const envelope = inboxAddress.replace('@', '=');
+  const samples = [
+    { from: `123456+auto_=${envelope}@qq.com`, to: account, code: '048216', auth: token,
+      headers: [`X-QQ-AUTO-FWD: ${inboxAddress}`] },
+    { from: `user+caf_=${envelope}@gmail.com`, to: gmail, code: 'a01Bc2', auth: googleToken,
+      headers: [`Delivered-To: ${gmail}`, `X-Forwarded-To: ${inboxAddress}`, `X-Forwarded-For: ${gmail} ${inboxAddress}`] },
+  ];
+  for (const sample of samples) {
+    const params = new URLSearchParams({ from: sample.from, to: inboxAddress, format: 'json' });
+    const response = await mail.mf.dispatchFetch('http://localhost/cdn-cgi/local/email?' + params, {
+      method: 'POST', headers: { 'Content-Type': 'message/rfc822' },
+      body: [`Message-ID: <${sample.to}>`, 'From: sender@example.com', `To: ${sample.to}`, ...sample.headers,
+        'Subject: Verification test', 'Content-Type: text/plain; charset=utf-8', '',
+        'Your verification code is: ' + sample.code].join('\r\n'),
+    });
+    assert.equal((await response.json()).outcome, 'ok');
+  }
+  const page = await (await mail.request('/admin/inbox/query', { sync: false })).json();
+  assert.equal(page.pending, 0);
+  assert.deepEqual(page.results.map(row => [row.forwarding_account, row.account_method, row.is_unread]),
+    [[gmail, 'forwarded-for', 1], [account, 'qq-envelope', 1]]);
+  const originals = async () => (await mail.db.prepare('SELECT * FROM raw_mails ORDER BY id').all()).results;
+  const before = await originals();
+  assert.equal(before.length, 2);
+  for (const sample of samples) {
+    const options = { headers: { Authorization: 'Bearer ' + sample.auth } };
+    const body = { account: sample.to };
+    for (const filters of [body, { ...baseInput(), ...body }]) {
+      const response = await request(env, filters, options);
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).code, sample.code);
+    }
+    assert.equal((await request(env, { account: sample.to === gmail ? account : gmail }, options)).status, 403);
+  }
+  assert.deepEqual(await originals(), before);
+});
+
 test('Gmail forwarding pair has its own token scope', async t=>{
   const gmail='user@gmail.com';const row=qqMail('a01Bc2');
   row.source='user+caf_=inbox=example.com@gmail.com';

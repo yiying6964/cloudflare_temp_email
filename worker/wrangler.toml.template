@@ -87,6 +87,9 @@ ENABLE_USER_DELETE_EMAIL = true
 # REDEEM_CODE_URL = "https://example.com/redeem-codes"
 # Track read and unread mail. Run the database migration before enabling.
 # ENABLE_MAIL_READ_STATUS = true
+# Apply db/aisz-inbox.sql and retain admin authentication before enabling.
+# ENABLE_PRIVATE_INBOX = true
+# ENABLE_INBOX_ON_RECEIVE = true
 # Support optional address expiration time on creation and cron cleanup. Run the v0.0.11 database migration before enabling.
 # ENABLE_ADDRESS_EXPIRY = true
 # Allow automatic replies to emails

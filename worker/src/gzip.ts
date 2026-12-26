@@ -39,10 +39,3 @@ export async function resolveRawEmailRow(row: RawMailRow): Promise<RawMailRow> {
     const { raw_blob: _, ...rest } = row;
     return { ...rest, raw };
 }
-
-/**
- * Batch resolve raw emails for list queries using Promise.all.
- */
-export async function resolveRawEmailList(rows: RawMailRow[]): Promise<RawMailRow[]> {
-    return Promise.all(rows.map(row => resolveRawEmailRow(row)));
-}

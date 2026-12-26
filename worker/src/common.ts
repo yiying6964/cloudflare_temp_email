@@ -10,6 +10,7 @@ import i18n from './i18n';
 import { formatWebhookBody, getWebhookAttachments } from './utils/webhook';
 import { compileFilter, type FilterValues } from './utils/filter';
 import { commonParseMail } from './utils/mail_parser';
+import { resolveRawEmailRow } from './gzip';
 import { isAddressExpiryEnabled, normalizeAddressExpiresAt, shouldRejectExpiryInput } from './utils/address_expiry';
 import {
     allowRandomSubdomainForDomain, checkNameBlockList, checkNameRegex, findMatchedAllowedDomain,
@@ -115,12 +116,8 @@ export function updateUserAddressesUpdatedAt(
 }
 
 export const generateRandomPassword = (): string => {
-    const charset = "abcdefghijklmnopqrstuvwxyz0123456789";
-    let password = "";
-    for (let i = 0; i < 8; i++) {
-        password += charset.charAt(Math.floor(Math.random() * charset.length));
-    }
-    return password;
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 const generatePasswordForAddress = async (
@@ -651,24 +648,30 @@ export const handleMailListQuery = async (
     query: string, countQuery: string, params: string[],
     limit: string | number | undefined | null,
     offset: string | number | undefined | null,
-    orderBy?: string
+    orderBy = 'id desc',
+    transform?: (row: RawMailRow) => Promise<Record<string, unknown>>
 ): Promise<Response> => {
-    const { resolveRawEmailList } = await import('./gzip');
     const msgs = i18n.getMessagesbyContext(c);
     if (typeof limit === "string") limit = parseInt(limit);
     if (typeof offset === "string") offset = parseInt(offset);
-    if (!limit || limit < 0 || limit > 100) return c.text(msgs.InvalidLimitMsg, 400);
-    if (offset == null || offset == undefined || offset < 0) return c.text(msgs.InvalidOffsetMsg, 400);
-    const orderClause = orderBy || 'id desc';
-    const resultsQuery = `${query} order by ${orderClause} limit ? offset ?`;
-    const { results } = await c.env.DB.prepare(resultsQuery).bind(
-        ...params, limit, offset
-    ).all<RawMailRow>();
-    const resolvedResults = await resolveRawEmailList(results);
-    const count = offset == 0 ? await c.env.DB.prepare(
-        countQuery
-    ).bind(...params).first("count") : 0;
-    return c.json({ results: resolvedResults, count });
+    if (!limit || !Number.isSafeInteger(limit) || limit < 0 || limit > 100) return c.text(msgs.InvalidLimitMsg, 400);
+    if (offset == null || !Number.isSafeInteger(offset) || offset < 0) return c.text(msgs.InvalidOffsetMsg, 400);
+    const page = c.env.DB.prepare(`${query} order by ${orderBy} limit ? offset ?`).bind(...params, limit, offset);
+    const statements = [page];
+    if (!offset) statements.push(c.env.DB.prepare(countQuery).bind(...params));
+    const [rows, total] = await c.env.DB.batch<Record<string, unknown>>(statements);
+    // Resolve and project in small groups, with one serialization at the edge.
+    // Do not retain an entire additional page of decompressed MIME for parsed APIs.
+    const results = [];
+    const concurrency = 4;
+    for (let i = 0; i < rows.results.length; i += concurrency) {
+        const batch = rows.results.slice(i, i + concurrency) as RawMailRow[];
+        results.push(...await Promise.all(batch.map(async row => {
+            const resolved = await resolveRawEmailRow(row);
+            return transform ? transform(resolved) : resolved;
+        })));
+    }
+    return c.json({ results, count: total?.results[0]?.count ?? 0 });
 }
 
 export const commonGetUserRole = async (
@@ -838,16 +841,13 @@ export async function triggerWebhook(
 export async function triggerAnotherWorker(
     c: Context<HonoCustomType>,
     rpcEmailMessage: RPCEmailMessage,
-    parsedText: string | undefined | null
+    parsedEmailContext: ParsedEmailContext
 ): Promise<void> {
-    if (!parsedText) {
-        return;
-    }
-
+    if (!getBooleanValue(c.env.ENABLE_ANOTHER_WORKER)) return;
     const anotherWorkerList: AnotherWorker[] = getAnotherWorkerList(c);
-    if (!getBooleanValue(c.env.ENABLE_ANOTHER_WORKER) || anotherWorkerList.length === 0) {
-        return;
-    }
+    if (!anotherWorkerList.length) return;
+    const parsedText = (await commonParseMail(parsedEmailContext))?.text;
+    if (!parsedText) return;
 
     const parsedTextLowercase: string = parsedText.toLowerCase();
     for (const worker of anotherWorkerList) {
@@ -865,7 +865,6 @@ export async function triggerAnotherWorker(
         }
 
         if (!keywords.some(keyword => keyword && parsedTextLowercase.includes(keyword.toLowerCase()))) {
-            console.log(`worker.binding = ${bindingName} not match keywords, parsedText = ${parsedText}`);
             continue;
         }
         try {
@@ -878,7 +877,6 @@ export async function triggerAnotherWorker(
                 bodyObj.headers = headerObj
             }
             const requestBody = JSON.stringify(bodyObj);
-            console.log(`exec worker , binding = ${bindingName} , requestBody = ${requestBody}`);
             await method(requestBody);
         } catch (e1) {
             console.error(`execute method = ${methodName} error`, e1);

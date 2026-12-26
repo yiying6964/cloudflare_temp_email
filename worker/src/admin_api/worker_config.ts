@@ -43,6 +43,7 @@ export default {
             "ENABLE_USER_DELETE_EMAIL": utils.getBooleanValue(c.env.ENABLE_USER_DELETE_EMAIL),
             "ENABLE_MAIL_READ_STATUS": utils.getBooleanValue(c.env.ENABLE_MAIL_READ_STATUS),
             "ENABLE_PRIVATE_INBOX": utils.getBooleanValue(c.env.ENABLE_PRIVATE_INBOX),
+            "ENABLE_INBOX_ON_RECEIVE": utils.getBooleanValue(c.env.ENABLE_INBOX_ON_RECEIVE),
             "ENABLE_ADDRESS_EXPIRY": utils.getBooleanValue(c.env.ENABLE_ADDRESS_EXPIRY),
             "ENABLE_REDEEM_CODE": utils.getBooleanValue(c.env.ENABLE_REDEEM_CODE),
             "REDEEM_CODE_URL": utils.getStringValue(c.env.REDEEM_CODE_URL),

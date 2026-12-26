@@ -61,6 +61,7 @@ type Bindings = {
     DISABLE_ANONYMOUS_USER_CREATE_EMAIL: string | boolean | undefined
     ENABLE_USER_DELETE_EMAIL: string | boolean | undefined
     ENABLE_PRIVATE_INBOX?: string | boolean
+    ENABLE_INBOX_ON_RECEIVE?: string | boolean
     ENABLE_ADDRESS_PASSWORD: string | boolean | undefined
     ADDRESS_PASSWORD_LOGIN_ONLY: string | boolean | undefined
     ENABLE_AGENT_EMAIL_INFO: string | boolean | undefined

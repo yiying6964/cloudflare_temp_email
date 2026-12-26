@@ -1,10 +1,9 @@
 <script setup>
 import { computed, ref, onMounted } from 'vue';
 import { useScopedI18n } from '@/i18n/app'
-import { CleaningServicesFilled } from '@vicons/material'
 
 import { api } from '../../api'
-import { init } from 'vooks/lib/on-fonts-ready';
+import { storageLimits, storageStatus, displayBytes } from './d1-storage';
 
 const message = useMessage()
 const D1_STORAGE_PLAN_CONFIG_KEY = 'd1_storage_plan'
@@ -18,17 +17,18 @@ const dbVersionData = ref({
 const selectedPlan = ref(null)
 const savedPlan = ref(null)
 const savingPlan = ref(false)
+const loading = ref(false)
 
 const planOptions = computed(() => [
     {
         label: t('free_plan'),
         value: 'free',
-        databaseLimit: 500 * 1024 ** 2
+        databaseLimit: storageLimits.free
     },
     {
         label: t('paid_plan'),
         value: 'paid',
-        databaseLimit: 10 * 1024 ** 3
+        databaseLimit: storageLimits.paid
     }
 ])
 
@@ -43,23 +43,11 @@ const storagePercentage = computed(() => {
 
 const progressPercentage = computed(() => Math.min(storagePercentage.value, 100))
 
-const progressStatus = computed(() => {
-    if (storagePercentage.value >= 90) return 'error'
-    if (storagePercentage.value >= 75) return 'warning'
-    return 'success'
-})
+const progressStatus = computed(() => storageStatus(storagePercentage.value))
 
 const { t } = useScopedI18n('views.admin.DatabaseManager')
 
-const formatBytes = (bytes) => {
-    if (bytes === null || bytes === undefined) return t('unavailable')
-    if (bytes === 0) return '0 B'
-
-    const units = ['B', 'KB', 'MB', 'GB', 'TB']
-    const unitIndex = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
-    const value = bytes / 1024 ** unitIndex
-    return `${value.toFixed(value >= 100 ? 0 : value >= 10 ? 1 : 2)} ${units[unitIndex]}`
-}
+const formatBytes = bytes => displayBytes(bytes, t('unavailable'))
 
 const fetchData = async () => {
     try {
@@ -96,29 +84,22 @@ const savePlan = async (plan) => {
     }
 }
 
-const initialization = async () => {
+const updateDatabase = async (path, successKey) => {
+    if (loading.value) return;
+    loading.value = true;
     try {
-        await api.fetch('/admin/db_initialize', {
-            method: 'POST'
-        });
+        await api.fetch(path, { method: 'POST' });
         await fetchData();
-        message.success(t('initializationSuccess'));
+        message.success(t(successKey));
     } catch (error) {
         message.error(error.message || "error");
+    } finally {
+        loading.value = false;
     }
 }
 
-const migration = async () => {
-    try {
-        await api.fetch('/admin/db_migration', {
-            method: 'POST'
-        });
-        await fetchData();
-        message.success(t('migrationSuccess'));
-    } catch (error) {
-        message.error(error.message || "error");
-    }
-}
+const initialization = () => updateDatabase('/admin/db_initialize', 'initializationSuccess')
+const migration = () => updateDatabase('/admin/db_migration', 'migrationSuccess')
 
 onMounted(async () => {
     await fetchData();

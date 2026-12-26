@@ -38,7 +38,8 @@ test('additive private schema does not replace the core schema', () => {
 
 test('real Worker protects every private route with site and admin authorization', async t => {
   const worker = await setup(t);
-  for (const [path, payload] of [['/admin/inbox/query', { sync: true }], ['/admin/inbox/actions', {}], ['/admin/inbox/1', undefined]]) {
+  for (const [path, payload] of [['/admin/inbox/query', { sync: true }], ['/admin/inbox/actions', {}],
+    ['/admin/inbox/sync', { before: 3 }], ['/admin/inbox/1', undefined]]) {
     for (const headers of [{}, { 'x-custom-auth': testAuth['x-custom-auth'] },
       { ...testAuth, 'x-admin-auth': 'incorrect' }]) {
       const res = await worker.request(path, payload, headers);
@@ -53,7 +54,7 @@ test('post-deployment smoke check exercises the real routes locally without inde
   const secrets = { JWT_SECRET: randomUUID(), PASSWORDS: JSON.stringify([randomUUID()]),
     ADMIN_PASSWORDS: JSON.stringify([randomUUID()]) };
   const address = 'inbox@in.aisz.mom';
-  const { db, mf } = await setup(t, { ...secrets, DOMAINS: ['in.aisz.mom'] });
+  const { db, mf } = await setup(t, { ...secrets, DOMAINS: ['in.aisz.mom'], ENABLE_INBOX_ON_RECEIVE: true });
   await db.batch([
     db.prepare('UPDATE address SET name = ?').bind(address),
     db.prepare("INSERT INTO settings (key,value) VALUES ('db_version',?)").bind(databaseVersion),
@@ -73,6 +74,7 @@ test('explicit opt-in and admin authentication required even if public admin mod
   for (const disabled of [{ ENABLE_PRIVATE_INBOX: false }, { DISABLE_ADMIN_PASSWORD_CHECK: true }]) {
     const worker = await setup(t, disabled);
     assert.equal((await worker.request('/admin/inbox/query', {})).status, 404);
+    assert.equal((await worker.request('/admin/inbox/sync', { before: 2 })).status, 404);
     assert.equal((await (await worker.request('/open_api/settings')).json()).enablePrivateInbox, false);
   }
 });
@@ -115,6 +117,7 @@ test('local Email Routing event reaches D1, the existing mailbox API and the pri
   assert.equal((await worker.request('/admin/inbox/query', {}, headers)).status, 401);
   const list = await worker.request('/api/parsed_mails?limit=20&offset=0', undefined, headers);
   assert.equal(list.status, 200);
+  assert.match(list.headers.get('cache-control'), /no-store/);
   const [existing] = (await list.json()).results;
   assert.equal(existing.forwarding_account, qq);
   assert.equal(existing.subject, 'Forwarded note');
@@ -131,6 +134,124 @@ test('local Email Routing event reaches D1, the existing mailbox API and the pri
     'From: test@example.org\r\nTo: missing@in.example.com\r\nSubject: Not accepted\r\n\r\nTest');
   assert.equal((await rejected.json()).rejectReason, 'Unknown address');
   assert.equal((await query(worker)).count, 1);
+  await worker.request('/admin/forwarding_accounts', { address: inboxAddress, source: qq, label: '示例' });
+  const batch = Array.from({ length: 7 }, (_, i) => {
+    const sample = qqMail('Page ' + i);
+    return seedMail(db, i % 2 ? { ...sample, raw: null, blob: gzipSync(sample.raw) } : sample);
+  });
+  await db.batch([...batch, seedMail(db, qqMail('Other mailbox', 'Private', 'other@in.example.com'))]);
+  const parsed = await (await worker.request('/api/parsed_mails?limit=6&offset=0', undefined, headers)).json();
+  assert.equal(parsed.count, 8);
+  assert.deepEqual(parsed.results.map(row => row.subject), [6, 5, 4, 3, 2, 1].map(n => 'Page ' + n));
+  for (const row of parsed.results) {
+    assert.equal(row.account_label, '示例');
+    assert.equal(row.forwarding_account, qq);
+    assert.ok(!('raw' in row) && !('raw_blob' in row));
+  }
+  const tail = await (await worker.request('/api/parsed_mails?limit=6&offset=6', undefined, headers)).json();
+  assert.equal(tail.count, 0);
+  assert.deepEqual(tail.results.map(row => row.subject), ['Page 0', 'Forwarded note']);
+  assert.equal((await worker.request('/api/parsed_mails?limit=6&offset=bad', undefined, headers)).status, 400);
+});
+
+test('only newly created mailbox passwords use random 128-bit values; storage metrics are allowlisted', async t => {
+  const w = await setup(t);
+  const original = await w.db.prepare('SELECT * FROM address WHERE id=1').first();
+  const created = await w.request('/admin/new_address', { name: 'example', domain: 'in.example.com' });
+  assert.equal(created.status, 200);
+  assert.match((await created.json()).password, /^[a-f0-9]{32}$/);
+  assert.deepEqual(await w.db.prepare('SELECT * FROM address WHERE id=1').first(), original);
+  for (const value of ['free', 'paid', 'unexpected']) {
+    await w.request('/admin/config', { key: 'd1_storage_plan', value });
+    const { storage } = await query(w, {});
+    assert.equal(storage.plan, value === 'unexpected' ? null : value);
+    assert.ok(Number.isSafeInteger(storage.bytes) && storage.bytes > 0);
+  }
+});
+
+async function deliverLocal(worker, mail) {
+  const params = new URLSearchParams({ from: mail.source, to: inboxAddress, format: 'json' });
+  const response = await worker.mf.dispatchFetch('http://localhost/cdn-cgi/local/email?' + params, {
+    method: 'POST', headers: { 'Content-Type': 'message/rfc822' },
+    body: `Message-ID: <${randomUUID()}@example.org>\r\n${mail.raw}`,
+  });
+  assert.equal(response.status, 200);
+  const outcome = await response.json();
+  assert.equal(outcome.outcome, 'ok');
+  assert.deepEqual(outcome.replies, []);
+  assert.deepEqual(outcome.forwards, []);
+  assert.ok(!outcome.rejectReason);
+}
+
+test('opt-in background summaries index only the delivered copy, including gzip, and survive a missing projection', async t => {
+  const w = await setup(t, { ENABLE_INBOX_ON_RECEIVE: true, ENABLE_MAIL_GZIP: true }, { emailEvents: true });
+  await seedMail(w.db, qqMail('Earlier')).run();
+  await deliverLocal(w, qqMail('New'));
+  const page = await query(w, {});
+  assert.equal(page.pending, 1);
+  assert.equal(page.count, 1);
+  assert.equal(page.results[0].subject, 'New');
+  assert.equal(page.results[0].forwarding_account, qq);
+  await action(w, 'star', page.results);
+  const rebuilt = await query(w);
+  assert.equal(rebuilt.results[0].entry_key, page.results[0].entry_key);
+  assert.equal(rebuilt.counts.starred, 1);
+  await w.db.prepare('DROP TABLE aisz_inbox').run();
+  await deliverLocal(w, qqMail('Still delivered'));
+  const classic = await w.request('/admin/mails?limit=3&offset=0');
+  const data = await classic.json();
+  assert.equal(data.count, 3);
+  assert.ok(data.results[0].raw.includes('Still delivered'));
+});
+
+test('large arrivals defer their previews without preventing smaller new mail from appearing', async t => {
+  const w = await setup(t, { ENABLE_INBOX_ON_RECEIVE: true }, { emailEvents: true });
+  await deliverLocal(w, qqMail('Large', 'a'.repeat(540000)));
+  await deliverLocal(w, qqMail('Small'));
+  const first = await query(w, {});
+  assert.equal(first.pending, 1);
+  assert.equal(first.results[0].subject, 'Small');
+  const last = await query(w);
+  assert.equal(last.pending, 0);
+  assert.deepEqual(last.results.map(row => row.subject), ['Small', 'Large']);
+});
+
+test('stored forwarding settings still deliver internally once, preserving originals unless explicitly configured', async t => {
+  const w = await setup(t, { ENABLE_INBOX_ON_RECEIVE: true }, { emailEvents: true });
+  const other = 'second@in.example.com';
+  await w.db.prepare('INSERT INTO address (name) VALUES (?)').bind(other).run();
+  for (const remove of [false, true]) {
+    const rule = { blockReceiveUnknowAddressEmail: true, emailForwardingList: [{ forward: other, deleteOriginal: remove }] };
+    await w.db.prepare("INSERT OR REPLACE INTO settings(key, value) VALUES ('email_rule_settings', ?)")
+      .bind(JSON.stringify(rule)).run();
+    await deliverLocal(w, qqMail(remove ? 'Move' : 'Copy'));
+  }
+  const page = await query(w, {});
+  assert.equal(page.pending, 0);
+  assert.deepEqual(page.results.map(row => [row.address, row.subject]), [
+    [other, 'Move'], [other, 'Copy'], [inboxAddress, 'Copy'],
+  ]);
+});
+
+test('cursor batches skip indexed IDs, stay body-free and let a fresh sync catch arrivals', async t => {
+  const w = await setup(t);
+  const step = before => w.request('/admin/inbox/sync', { before });
+  for (const before of [null, true, -1, 0, 2.5, '4', 2 ** 54]) assert.equal((await step(before)).status, 400);
+  await w.db.batch(Array.from({ length: 28 }, (_, i) => seedMail(w.db, qqMail('Item ' + i))));
+  const first = await query(w);
+  assert.equal(first.before, 17);
+  await seedMail(w.db, qqMail('Concurrent arrival')).run();
+  const second = await step(first.before);
+  assert.match(second.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(await second.json(), { before: 5, inserted: 12 });
+  assert.equal((await query(w, { q: 'Concurrent' })).count, 0);
+  assert.deepEqual(await (await step(5)).json(), { before: 1, inserted: 4 });
+  assert.deepEqual(await (await step(17)).json(), { before: null, inserted: 0 });
+  const end = await query(w);
+  assert.equal(end.pending, 0);
+  assert.equal(end.count, 29);
+  assert.equal(end.results[0].subject, 'Concurrent arrival');
+  assert.equal(end.results[1].entry_key, first.results[0].entry_key);
 });
 
 test('projection handles QQ, Gmail, compressed HTML, unknown sources, attachment and Unicode search', async t => {
@@ -299,6 +420,25 @@ test('actions guard entry identity, cascade removal, handle empty folders and av
   assert.equal((await action(w, 'delete', next.results)).changed, 2);
   assert.equal((await query(w)).count, 0);
   assert.equal(await w.db.prepare('SELECT count(*) FROM aisz_inbox').first('count(*)'), 0);
+});
+
+test('bulk updates skip already-correct flags and distinguish missing references from no-ops', async t => {
+  const w = await setup(t);
+  await w.db.batch([seedMail(w.db, qqMail()), seedMail(w.db, { ...qqMail('Historical'), unread: null })]);
+  const { results } = await query(w);
+  await w.db.prepare('CREATE TABLE edits (kind TEXT)').run();
+  for (const table of ['raw_mails', 'aisz_inbox']) {
+    await w.db.prepare(`CREATE TRIGGER observe_${table} AFTER UPDATE ON ${table}
+      BEGIN INSERT INTO edits VALUES ('${table}'); END`).run();
+  }
+  for (const op of ['read', 'read', 'star', 'star']) {
+    assert.deepEqual(await action(w, op, results), { changed: 2, requested: 2 });
+  }
+  assert.equal(await w.db.prepare('SELECT count(*) AS n FROM edits').first('n'), 3);
+  assert.equal((await action(w, 'unread', results)).changed, 2);
+  assert.equal((await query(w, {})).counts.unread, 2);
+  await action(w, 'delete', [results[0]]);
+  assert.deepEqual(await action(w, 'star', results), { changed: 1, requested: 2 });
 });
 
 test('bad query and action inputs fail before writing; mail-read switch is respected', async t => {

@@ -1,7 +1,9 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue';
+import { useStorage } from '@vueuse/core';
 import { ChecklistRound, ChevronLeftRound, ChevronRightRound, CloseRound, ExpandMoreRound,
-    ErrorOutlineRound, InboxOutlined, RefreshRound, SearchRound, ViewListRound, ViewSidebarOutlined } from '@vicons/material';
+    DensitySmallRound, DensityMediumRound, ErrorOutlineRound, InboxOutlined, RefreshRound,
+    SearchRound, ViewListRound, ViewSidebarOutlined } from '@vicons/material';
 import { useScopedI18n } from '@/i18n/app';
 import { useGlobalState } from '@/store';
 import { formatDate } from './inbox-utils';
@@ -15,6 +17,7 @@ const { t } = useScopedI18n('views.admin.Inbox');
 const { t: common } = useScopedI18n('components.MailBox');
 const { mailListView, useUTCDate } = useGlobalState();
 const scroller = ref(null);
+const dense = useStorage('privateInboxDense', false);
 const { filters } = props.box;
 const count = computed(() => props.box.overview.count);
 const heading = computed(() => filters.q ? t('results') : t(filters.folder));
@@ -33,6 +36,7 @@ const range = computed(() => {
 });
 const pageSizes = computed(() => [10, 20, 50, 100].map(size => ({ label: t('pageSize', { size }), key: size })));
 const noChange = computed(() => props.box.busy || props.box.loading || props.box.selecting);
+const total = computed(() => props.box.overview.pending + props.box.overview.counts.all);
 function jump(value) {
     const page = Number(value);
     if (Number.isInteger(page) && page >= 1 && page <= props.box.totalPages && page !== filters.page) {
@@ -59,7 +63,7 @@ defineExpose({ reveal });
 </script>
 
 <template>
-    <section class="mail-list" :aria-label="t('list')">
+    <section class="mail-list" :class="{ dense }" :aria-label="t('list')">
         <InboxBatch v-if="box.selecting" :box="box" />
         <header v-else class="list-head">
             <h1 class="ib-truncate">{{ heading }}</h1>
@@ -67,6 +71,8 @@ defineExpose({ reveal });
             <div class="controls">
                 <InboxAction :icon="ChecklistRound" :label="common('multiAction')" :disabled="noChange || !count"
                     @click="box.selecting = true" />
+                <InboxAction :icon="dense ? DensityMediumRound : DensitySmallRound" :aria-pressed="dense"
+                    :label="t(dense ? 'comfortableRows' : 'compactRows')" :class="{ 'is-active': dense }" @click="dense = !dense" />
                 <InboxAction v-if="!box.compact" :icon="box.split ? ViewListRound : ViewSidebarOutlined"
                     :label="t(box.split ? 'listMode' : 'splitMode')" :disabled="box.busy"
                     @click="mailListView = !mailListView" />
@@ -95,7 +101,8 @@ defineExpose({ reveal });
                 <span class="ib-truncate">{{ label }}</span> <n-icon :component="CloseRound" />
             </button>
         </div>
-        <div v-if="box.loadFailed" class="notice failure" role="alert">
+        <div v-if="box.offline" class="notice failure" role="status">{{ t('offline') }}</div>
+        <div v-else-if="box.loadFailed" class="notice failure" role="alert">
             <n-icon :component="ErrorOutlineRound" />
             <span>{{ t('failed') }}</span>
             <button class="ib-inline" type="button" :disabled="noChange" @click="box.refresh">{{ t('retry') }}</button>
@@ -104,15 +111,17 @@ defineExpose({ reveal });
         <div v-else-if="box.newMail" class="notice">
             <button type="button" class="ib-inline" :disabled="noChange" @click="box.refresh">{{ t('fresh') }}</button>
         </div>
-        <div v-else-if="box.overview.pending" class="notice" role="status">
-            <span>{{ t(box.syncing ? 'indexing' : 'pending', { count: box.overview.pending }) }}</span>
-            <button v-if="!box.syncing" type="button" class="ib-inline" :disabled="noChange" @click="box.refresh">{{ t('resume') }}</button>
+        <div v-else-if="box.overview.pending" class="notice progress">
+            <span>{{ t(box.syncing ? 'indexing' : 'pending', { count: box.remaining }) }}</span>
+            <button v-if="box.syncing" type="button" class="ib-inline" @click="box.pauseSync">{{ t('pause') }}</button>
+            <button v-else type="button" class="ib-inline" :disabled="noChange" @click="box.refresh">{{ t('resume') }}</button>
+            <progress :value="total - box.remaining" :max="total" :aria-label="t('indexing', { count: box.remaining })" />
         </div>
         <div class="scroll" ref="scroller" :aria-busy="box.loading">
             <ul v-if="box.rows.length">
-                <InboxRow v-for="row in box.rows" :key="row.entry_key" :row="row"
+                <InboxRow v-for="row in box.rows" :key="row.entry_key" :row="row" :query="filters.q" :dense="dense"
                     :active="row.entry_key === box.active?.entry_key" :unread="box.readEnabled && !!row.is_unread"
-                    :selecting="box.selecting" :checked="box.selected.includes(row.entry_key)" :busy="box.busy"
+                    :selecting="box.selecting" :checked="box.selectedKeys.has(row.entry_key)" :busy="box.busy"
                     @toggle="box.toggleSelection(row)" @open="box.open(row)"
                     @star="box.runAction(row.starred ? 'unstar' : 'star', [row])" />
             </ul>
@@ -121,7 +130,10 @@ defineExpose({ reveal });
                     <span class="ib-skeleton" /><span class="ib-skeleton" /><span class="ib-skeleton" /><span class="ib-skeleton" />
                 </div>
             </div>
-            <div v-else-if="!box.loadFailed" class="empty">
+            <div v-else-if="box.overview.pending" class="empty">
+                <span class="ib-hint">{{ t('incomplete') }}</span>
+            </div>
+            <div v-else-if="!box.loadFailed && !box.offline" class="empty">
                 <n-icon :component="box.isFiltered ? SearchRound : InboxOutlined" />
                 <strong>{{ t(box.isFiltered ? 'none' : 'noMail') }}</strong>
                 <span v-if="!box.isFiltered" class="ib-hint">{{ t('noMailHint') }}</span>
@@ -154,8 +166,9 @@ defineExpose({ reveal });
 .list-head, .controls, .paging, .range, .notice, .chips, .chips button { display: flex; align-items: center; }
 .list-head { padding: 0 14px 0 21px; min-height: 60px; gap: 9px; border-bottom: 1px solid var(--line); }
 h1 { font-size: 18px; font-weight: 650; letter-spacing: -.35px; margin: 0; line-height: 1.4; }
-.total { font-size: 13px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
-.controls { margin-inline-start: auto; }
+.total { font-size: 12px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums;
+    padding: 1px 7px; border-radius: 6px; background: var(--active); }
+.controls { margin-inline-start: auto; gap: 1px; }
 .controls .ib-icon { color: var(--muted); }
 .vline { width: 1px; height: 16px; margin: 0 5px; background: var(--line); }
 .refresh-options.ib-icon { position: relative; width: 22px; margin-inline-start: -3px; font-size: 17px; }
@@ -174,6 +187,12 @@ ul { padding: 0; margin: 0; list-style: none; }
 .placeholder span:nth-child(4) { width: 72%; }
 .notice, .chips { flex-wrap: wrap; padding: 10px 18px; gap: 6px; font-size: 12px; background: var(--subtle); color: var(--muted); border-bottom: 1px solid var(--line); }
 .notice { justify-content: center; }
+.progress { justify-content: space-between; color: var(--text); font-variant-numeric: tabular-nums; }
+.progress progress { display: block; width: 100%; height: 4px; border: 0; border-radius: 4px;
+    overflow: hidden; background: var(--line); accent-color: var(--dot); }
+.progress progress::-webkit-progress-bar { background: var(--line); }
+.progress progress::-webkit-progress-value { background: var(--dot); transition: width .2s; }
+.progress progress::-moz-progress-bar { background: var(--dot); }
 .failure { color: var(--danger); }
 .chips { background: var(--surface); }
 .chips button { max-width: 100%; gap: 5px; border-radius: 6px; background: var(--active); color: var(--accent); padding: 5px 8px; }
@@ -196,5 +215,10 @@ ul { padding: 0; margin: 0; list-style: none; }
     .list-head { min-height: 53px; padding-inline: 16px 8px; }
     .paging { padding-inline: 10px; }
     h1 { font-size: 17px; }
+}
+@container inbox-list (max-width: 360px) {
+    .list-head { padding-inline: 12px 6px; gap: 5px; }
+    .controls .ib-icon:not(.refresh-options) { width: 32px; }
+    .vline { margin-inline: 2px; }
 }
 </style>
