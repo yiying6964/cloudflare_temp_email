@@ -55,12 +55,12 @@ function act(action) {
 </template>
 
 <style scoped>
-.batch { display: flex; min-height: 60px; align-items: center; padding: 0 12px 0 19px; background: var(--active);
-    color: var(--accent); border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 600; }
+.batch { display: flex; min-height: var(--bar-height); align-items: center; padding: 0 12px 0 18px; background: var(--active);
+    color: var(--accent); border-bottom: 1px solid var(--line); font-size: var(--body); font-weight: 600; }
 label { display: flex; min-width: 0; flex: 1; align-items: center; gap: 10px; min-height: 42px; cursor: pointer; }
-input { margin: 0; width: 17px; height: 17px; accent-color: var(--brand); }
-@media (max-width: 380px) {
-    .batch { padding-inline: 11px 4px; }
+input { margin: 0; width: 18px; height: 18px; flex: none; accent-color: var(--brand); cursor: pointer; }
+@container inbox-list (max-width: 380px) {
+    .batch { padding-right: 4px; font-size: var(--small); }
     .batch .ib-icon { width: 34px; }
     label { gap: 6px; }
 }

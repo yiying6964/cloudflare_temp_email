@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import { useStorage } from '@vueuse/core';
 import { ChecklistRound, ChevronLeftRound, ChevronRightRound, CloseRound, ExpandMoreRound,
-    DensitySmallRound, DensityMediumRound, ErrorOutlineRound, InboxOutlined, RefreshRound,
+    FormatLineSpacingRound, ErrorOutlineRound, InboxOutlined, RefreshRound,
     SearchRound, ViewListRound, ViewSidebarOutlined } from '@vicons/material';
 import { useScopedI18n } from '@/i18n/app';
 import { useGlobalState } from '@/store';
@@ -17,6 +17,13 @@ const { t } = useScopedI18n('views.admin.Inbox');
 const { t: common } = useScopedI18n('components.MailBox');
 const { mailListView, useUTCDate } = useGlobalState();
 const scroller = ref(null);
+const refreshButton = ref(null);
+const refreshOpen = ref(false);
+watch(() => props.refreshMenu, visible => { if (!visible) refreshOpen.value = false; });
+function closeRefresh() {
+    refreshOpen.value = false;
+    refreshButton.value?.$el.focus({ preventScroll: true });
+}
 const dense = useStorage('privateInboxDense', false);
 const { filters } = props.box;
 const count = computed(() => props.box.overview.count);
@@ -54,6 +61,9 @@ function reveal(key, focus = false) {
     row.scrollIntoView({ block: 'nearest' });
 }
 watch(filters, () => { if (scroller.value) scroller.value.scrollTop = 0; });
+watch(dense, () => {
+    if (props.box.active && props.box.split) reveal(props.box.active.entry_key);
+}, { flush: 'post' });
 watch(() => props.box.active?.entry_key, async key => {
     if (!key) return;
     await nextTick();
@@ -69,9 +79,11 @@ defineExpose({ reveal });
             <h1 class="ib-truncate">{{ heading }}</h1>
             <span class="total" aria-live="polite">{{ box.loading && !count ? '…' : count }}</span>
             <div class="controls">
-                <InboxAction :icon="ChecklistRound" :label="common('multiAction')" :disabled="noChange || !count"
-                    @click="box.selecting = true" />
-                <InboxAction :icon="dense ? DensityMediumRound : DensitySmallRound" :aria-pressed="dense"
+                <button type="button" class="ib-button select-many" :title="common('multiAction')" :aria-label="common('multiAction')"
+                    :disabled="noChange || !count" @click="box.selecting = true">
+                    <n-icon :component="ChecklistRound" /><span>{{ common('multiAction') }}</span>
+                </button>
+                <InboxAction :icon="FormatLineSpacingRound" :aria-pressed="dense"
                     :label="t(dense ? 'comfortableRows' : 'compactRows')" :class="{ 'is-active': dense }" @click="dense = !dense" />
                 <InboxAction v-if="!box.compact" :icon="box.split ? ViewListRound : ViewSidebarOutlined"
                     :label="t(box.split ? 'listMode' : 'splitMode')" :disabled="box.busy"
@@ -79,12 +91,13 @@ defineExpose({ reveal });
                 <span class="vline" />
                 <InboxAction :icon="RefreshRound" :label="common('refresh')" :disabled="noChange || box.syncing"
                     :class="{ spinning: box.syncing }" @click="box.refresh" />
-                <n-popover v-if="refreshMenu" trigger="click" :show-arrow="false" placement="bottom-end" :width="245">
+                <n-popover v-if="refreshMenu" v-model:show="refreshOpen" trigger="click" :show-arrow="false"
+                    placement="bottom-end" :width="245">
                     <template #trigger>
-                        <InboxAction :icon="ExpandMoreRound" :label="t('refreshOptions')" class="refresh-options"
-                            :class="{ on: box.autoRefresh }" />
+                        <InboxAction ref="refreshButton" :icon="ExpandMoreRound" :label="t('refreshOptions')" class="refresh-options"
+                            :class="{ on: box.autoRefresh }" :aria-expanded="refreshOpen" @keydown.esc.stop.prevent="closeRefresh" />
                     </template>
-                    <n-flex vertical>
+                    <n-flex vertical @keydown.esc.stop.prevent="closeRefresh">
                         <n-flex align="center" justify="space-between">
                             <span>{{ common('autoRefresh') }}</span>
                             <n-switch v-model:value="box.autoRefresh" :aria-label="common('autoRefresh')" size="small" />
@@ -99,6 +112,9 @@ defineExpose({ reveal });
             <button v-for="[key, label, reset] in chips" :key="key" :title="key === 'account' ? filters.account : label"
                 :aria-label="t('reset') + ': ' + label" :disabled="box.busy" type="button" @click="box.change({ [key]: reset })">
                 <span class="ib-truncate">{{ label }}</span> <n-icon :component="CloseRound" />
+            </button>
+            <button v-if="chips.length > 1" type="button" class="clear-all" :disabled="box.busy" @click="emit('reset')">
+                {{ t('reset') }}
             </button>
         </div>
         <div v-if="box.offline" class="notice failure" role="status">{{ t('offline') }}</div>
@@ -162,30 +178,33 @@ defineExpose({ reveal });
 </template>
 
 <style scoped>
-.mail-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); container: inbox-list / inline-size; }
+.mail-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); container: inbox-list / inline-size; }
+.split .mail-list { border-right: 1px solid var(--line); }
 .list-head, .controls, .paging, .range, .notice, .chips, .chips button { display: flex; align-items: center; }
-.list-head { padding: 0 14px 0 21px; min-height: 60px; gap: 9px; border-bottom: 1px solid var(--line); }
-h1 { font-size: 18px; font-weight: 650; letter-spacing: -.35px; margin: 0; line-height: 1.4; }
-.total { font-size: 12px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums;
-    padding: 1px 7px; border-radius: 6px; background: var(--active); }
+.list-head { padding: 0 13px 0 20px; min-height: var(--bar-height); gap: 10px; border-bottom: 1px solid var(--line); }
+h1 { font-size: var(--heading); font-weight: 680; margin: 0; line-height: 1.4; }
+.total { font-size: var(--small); font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums;
+    padding: 1px 8px; border-radius: 7px; background: var(--active); }
 .controls { margin-inline-start: auto; gap: 1px; }
-.controls .ib-icon { color: var(--muted); }
+.controls .ib-icon:not(.is-active), .controls .select-many { color: var(--muted); }
+.controls .select-many { padding-inline: 9px; gap: 4px; font-size: var(--small); }
+.select-many .n-icon { font-size: 21px; }
 .vline { width: 1px; height: 16px; margin: 0 5px; background: var(--line); }
-.refresh-options.ib-icon { position: relative; width: 22px; margin-inline-start: -3px; font-size: 17px; }
+.refresh-options.ib-icon { position: relative; width: 28px; margin-inline-start: -3px; font-size: 18px; }
 .on::after { content: ''; position: absolute; top: 5px; right: 1px; height: 6px; width: 6px; border-radius: 50%; background: var(--dot); }
 .spinning :deep(.n-icon) { animation: ib-rotate 1s linear infinite; }
 @keyframes ib-rotate { to { transform: rotate(360deg); } }
 .scroll { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; }
 ul { padding: 0; margin: 0; list-style: none; }
 .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 18px; text-align: center; min-height: min(100%, 400px); }
-.empty .n-icon { color: var(--muted); font-size: 32px; margin-bottom: 4px; }
-.empty strong { font-weight: 550; font-size: 15px; }
+.empty .n-icon { color: var(--accent); font-size: 36px; margin-bottom: 4px; }
+.empty strong { font-weight: 600; font-size: var(--subject); }
 .placeholder { display: grid; padding: 20px 18px; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; border-bottom: 1px solid var(--line); }
 .placeholder span:first-child { width: 36px; height: 36px; border-radius: 50%; grid-row: 1 / 4; }
 .placeholder span:not(:first-child) { height: 14px; width: 95%; }
 .placeholder span:nth-child(2) { width: 42%; }
 .placeholder span:nth-child(4) { width: 72%; }
-.notice, .chips { flex-wrap: wrap; padding: 10px 18px; gap: 6px; font-size: 12px; background: var(--subtle); color: var(--muted); border-bottom: 1px solid var(--line); }
+.notice, .chips { flex-wrap: wrap; padding: 9px 16px; gap: 6px; font-size: var(--small); background: var(--subtle); color: var(--muted); border-bottom: 1px solid var(--line); }
 .notice { justify-content: center; }
 .progress { justify-content: space-between; color: var(--text); font-variant-numeric: tabular-nums; }
 .progress progress { display: block; width: 100%; height: 4px; border: 0; border-radius: 4px;
@@ -197,28 +216,43 @@ ul { padding: 0; margin: 0; list-style: none; }
 .chips { background: var(--surface); }
 .chips button { max-width: 100%; gap: 5px; border-radius: 6px; background: var(--active); color: var(--accent); padding: 5px 8px; }
 .chips button:hover { background: var(--hover); }
+.chips .clear-all { background: none; margin-left: auto; color: var(--muted); }
 .chips .n-icon { font-size: 15px; }
-.paging { flex: none; padding: 0 12px 0 17px; min-height: 52px; color: var(--muted); border-top: 1px solid var(--line);
-    font-size: 13px; font-variant-numeric: tabular-nums; gap: 4px; }
+.paging { flex: none; padding: 0 12px 0 14px; min-height: 54px; color: var(--muted); border-top: 1px solid var(--line);
+    font-size: var(--body); font-variant-numeric: tabular-nums; gap: 4px; }
 .range { min-width: 0; margin-inline-end: auto; padding: 6px; gap: 3px; border-radius: 6px; white-space: nowrap; }
 .range:hover { color: var(--accent); background: var(--hover); }
 .range .n-icon { font-size: 16px; }
 .paging label { display: flex; align-items: center; gap: 6px; }
-.paging input { text-align: center; border: 1px solid var(--line); color: var(--text); background: var(--surface);
-    border-radius: 6px; min-width: 30px; max-width: 75px; height: 28px; padding: 0 4px; font: inherit; }
+.paging input { text-align: center; border: 1px solid var(--field-line); color: var(--text); background: var(--surface);
+    border-radius: 7px; min-width: 34px; max-width: 75px; height: 31px; padding: 0 4px; font: inherit; }
 .paging input:disabled { border-color: transparent; }
 @media (max-width: 900px) {
-    .mail-list { border: none; }
     .paging { padding-bottom: env(safe-area-inset-bottom); }
 }
-@media (max-width: 640px) {
-    .list-head { min-height: 53px; padding-inline: 16px 8px; }
-    .paging { padding-inline: 10px; }
-    h1 { font-size: 17px; }
+@media (max-height: 500px) {
+    .mail-list { --bar-height: 48px; }
+    .paging { min-height: 44px; }
+    .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+    .chips button { flex: none; }
+}
+@container inbox-list (max-width: 530px) {
+    .select-many span { display: none; }
+    .controls .select-many { padding-inline: 0; width: 36px; }
+    .list-head { padding-inline: 17px 9px; gap: 8px; }
+}
+@container inbox-list (max-width: 399px) {
+    .paging { padding-inline: 9px; gap: 1px; font-size: var(--small); }
+    h1 { font-size: calc(18px + var(--step)); }
+    .controls .ib-icon:not(.refresh-options), .controls .select-many { width: 34px; }
+    .vline { margin-inline: 3px; }
 }
 @container inbox-list (max-width: 360px) {
     .list-head { padding-inline: 12px 6px; gap: 5px; }
-    .controls .ib-icon:not(.refresh-options) { width: 32px; }
+    .controls .ib-icon:not(.refresh-options), .controls .select-many { width: 32px; }
     .vline { margin-inline: 2px; }
+    .paging input { min-width: 28px; }
+    .paging .ib-icon { width: 32px; }
+    .range { padding-inline: 1px; }
 }
 </style>

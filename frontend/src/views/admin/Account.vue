@@ -1,14 +1,14 @@
 <script setup>
 import { ref, h, onMounted, watch, computed } from 'vue';
-import { NBadge, useMessage } from 'naive-ui'
+import { NBadge, NButton, NDropdown, NIcon, NMenu, useMessage } from 'naive-ui'
+import { useElementSize } from '@vueuse/core'
 import { useScopedI18n } from '@/i18n/app'
 
 import { useGlobalState } from '../../store'
 import { api } from '../../api'
 import { hashPassword, utcToLocalDate } from '../../utils'
 import { renderAddressExpiryCell, useNowMs } from '../../utils/address-expiry-cell'
-import { NButton, NMenu } from 'naive-ui';
-import { MenuFilled } from '@vicons/material'
+import { MenuFilled, MoreHorizRound, TableRowsOutlined, ViewListOutlined } from '@vicons/material'
 import AddressCredentialModal from '../../components/AddressCredentialModal.vue'
 
 const {
@@ -18,8 +18,15 @@ const {
 } = useGlobalState()
 const message = useMessage()
 
-const { t } = useScopedI18n('views.admin.Account')
+const { t, locale } = useScopedI18n('views.admin.Account')
 const nowMs = useNowMs()
+const pane = ref(null)
+const { width } = useElementSize(pane)
+const privateSite = computed(() => !!openSettings.value.enablePrivateInbox)
+const narrow = computed(() => privateSite.value && width.value < 1000)
+const fullTable = ref(false)
+const compact = computed(() => narrow.value && !fullTable.value)
+const numberFormat = computed(() => new Intl.NumberFormat(locale.value))
 
 function openMailbox(address, tab) {
     const target = tab === 'sendBox' ? adminSendBoxTabAddress : adminMailTabAddress;
@@ -232,7 +239,7 @@ const fetchData = async () => {
             `/admin/address`
             + `?limit=${pageSize.value}`
             + `&offset=${(page.value - 1) * pageSize.value}`
-            + (addressQuery.value ? `&query=${addressQuery.value}` : "")
+            + (addressQuery.value ? `&query=${encodeURIComponent(addressQuery.value)}` : "")
             + (sortBy.value ? `&sort_by=${sortBy.value}` : "")
             + (sortOrder.value ? `&sort_order=${sortOrder.value}` : "")
         );
@@ -264,6 +271,84 @@ const handleSorterChange = (sorter) => {
     }
 }
 
+function renderCount(row, key) {
+    const sent = key === 'send_count'
+    const view = t(sent ? 'viewSendBox' : 'viewMails')
+    const value = row[key] ?? 0
+    const open = () => openMailbox(row.name, sent ? 'sendBox' : 'mails')
+    if (!privateSite.value) {
+        return h(NButton, { text: true, onClick: () => value > 0 && open() }, {
+            icon: () => h(NBadge, { value, showZero: true, max: 99, type: 'success' }),
+            default: () => value > 0 ? view : '',
+        })
+    }
+    const amount = numberFormat.value.format(value)
+    const content = compact.value
+        ? [t(sent ? 'sent' : 'received'), h('strong', amount)]
+        : [h('strong', amount), value > 0 ? view : '']
+    if (!value) return h('span', { class: 'account-count empty' }, content)
+    return h(NButton, {
+        class: 'account-count', text: true, type: 'primary', onClick: open,
+        title: view, 'aria-label': `${view}: ${amount} · ${row.name}`,
+    }, { default: () => content })
+}
+
+function renderActions(row) {
+    const actions = {
+        showCredential: () => showCredential(row),
+        viewMails: row.mail_count > 0 && (() => openMailbox(row.name, 'mails')),
+        viewSendBox: row.send_count > 0 && (() => openMailbox(row.name, 'sendBox')),
+        clearInbox: row.mail_count > 0 && (() => {
+            curClearInboxAddressId.value = row.id
+            showClearInbox.value = true
+        }),
+        clearSentItems: row.send_count > 0 && (() => {
+            curClearSentItemsAddressId.value = row.id
+            showClearSentItems.value = true
+        }),
+        resetPassword: openSettings.value.enableAddressPassword && (() => {
+            curResetPasswordAddressId.value = row.id
+            showResetPassword.value = true
+        }),
+        delete: () => {
+            curDeleteAddressId.value = row.id
+            showDeleteAccount.value = true
+        },
+    }
+    const keys = Object.keys(actions).filter(key => actions[key])
+    if (!privateSite.value) {
+        return h(NMenu, {
+            mode: 'horizontal',
+            options: [{
+                label: t('actions'), icon: () => h(MenuFilled), key: 'action',
+                children: keys.map(key => ({
+                    key, label: () => h(NButton, { text: true, onClick: actions[key] }, { default: () => t(key) }),
+                })),
+            }],
+        })
+    }
+    return h(NDropdown, {
+        trigger: 'click', placement: 'bottom-end', onSelect: key => actions[key](),
+        options: keys.map(key => ({ key, label: t(key) })),
+    }, {
+        default: () => h(NButton, {
+            quaternary: true, class: 'account-more', title: t('actions'),
+            'aria-label': t('actions') + ': ' + row.name, 'aria-haspopup': 'menu',
+        }, {
+            icon: () => h(NIcon, { component: MoreHorizRound }),
+            default: () => compact.value ? null : t('actions'),
+        }),
+    })
+}
+
+function renderSummary(row) {
+    return h('div', { class: 'account-summary' }, [
+        h('strong', { dir: 'ltr' }, row.name),
+        h('div', { class: 'account-volumes' }, [renderCount(row, 'mail_count'), renderCount(row, 'send_count')]),
+        openSettings.value.enableAddressExpiry && renderAddressExpiryCell(row.expires_at, useUTCDate.value, t, nowMs.value),
+    ])
+}
+
 const columns = computed(() => [
     {
         type: 'selection'
@@ -277,6 +362,7 @@ const columns = computed(() => [
     {
         title: t('emailAddress'),
         key: "name",
+        render: compact.value ? renderSummary : undefined,
         sorter: true,
         sortOrder: sortBy.value === 'name' ? sortOrder.value : false
     },
@@ -325,165 +411,18 @@ const columns = computed(() => [
             return val;
         }
     },
-    {
-        title: t('mail_count'),
-        key: "mail_count",
-        sorter: true,
-        sortOrder: sortBy.value === 'mail_count' ? sortOrder.value : false,
-        render(row) {
-            return h(NButton,
-                {
-                    text: true,
-                    onClick: () => {
-                        if (row.mail_count > 0) {
-                            openMailbox(row.name, 'mails');
-                        }
-                    }
-                },
-                {
-                    icon: () => h(NBadge, {
-                        value: row.mail_count,
-                        'show-zero': true,
-                        max: 99,
-                        type: "success"
-                    }),
-                    default: () => row.mail_count > 0 ? t('viewMails') : ""
-                }
-            )
-        }
-    },
-    {
-        title: t('send_count'),
-        key: "send_count",
-        sorter: true,
-        sortOrder: sortBy.value === 'send_count' ? sortOrder.value : false,
-        render(row) {
-            return h(NButton,
-                {
-                    text: true,
-                    onClick: () => {
-                        if (row.send_count > 0) {
-                            openMailbox(row.name, 'sendBox');
-                        }
-                    }
-                },
-                {
-                    icon: () => h(NBadge, {
-                        value: row.send_count,
-                        'show-zero': true,
-                        max: 99,
-                        type: "success"
-                    }),
-                    default: () => row.send_count > 0 ? t('viewSendBox') : ""
-                }
-            )
-        }
-    },
+    ...['mail_count', 'send_count'].map(key => ({
+        title: t(key), key, sorter: true,
+        sortOrder: sortBy.value === key ? sortOrder.value : false,
+        render: row => renderCount(row, key),
+    })),
     {
         title: t('actions'),
         key: 'actions',
-        render(row) {
-            return h('div', [
-                h(NMenu, {
-                    mode: "horizontal",
-                    options: [
-                        {
-                            label: t('actions'),
-                            icon: () => h(MenuFilled),
-                            key: "action",
-                            children: [
-                                {
-                                    label: () => h(NButton,
-                                        {
-                                            text: true,
-                                            onClick: () => showCredential(row)
-                                        },
-                                        { default: () => t('showCredential') }
-                                    ),
-                                },
-                                {
-                                    label: () => h(NButton,
-                                        {
-                                            text: true,
-                                            onClick: () => {
-                                                openMailbox(row.name, 'mails');
-                                            }
-                                        },
-                                        { default: () => t('viewMails') }
-                                    ),
-                                    show: row.mail_count > 0
-                                },
-                                {
-                                    label: () => h(NButton,
-                                        {
-                                            text: true,
-                                            onClick: () => {
-                                                openMailbox(row.name, 'sendBox');
-                                            }
-                                        },
-                                        { default: () => t('viewSendBox') }
-                                    ),
-                                    show: row.send_count > 0
-                                },
-                                {
-                                    label: () => h(NButton,
-                                        {
-                                            text: true,
-                                            onClick: () => {
-                                                curClearInboxAddressId.value = row.id;
-                                                showClearInbox.value = true;
-                                            }
-                                        },
-                                        { default: () => t('clearInbox') }
-                                    ),
-                                    show: row.mail_count > 0
-                                },
-                                {
-                                    label: () => h(NButton,
-                                        {
-                                            text: true,
-                                            onClick: () => {
-                                                curClearSentItemsAddressId.value = row.id;
-                                                showClearSentItems.value = true;
-                                            }
-                                        },
-                                        { default: () => t('clearSentItems') }
-                                    ),
-                                    show: row.send_count > 0
-                                },
-                                {
-                                    label: () => h(NButton,
-                                        {
-                                            text: true,
-                                            onClick: () => {
-                                                curResetPasswordAddressId.value = row.id;
-                                                showResetPassword.value = true;
-                                            }
-                                        },
-                                        { default: () => t('resetPassword') }
-                                    ),
-                                    show: openSettings.value?.enableAddressPassword
-                                },
-                                {
-                                    label: () => h(NButton,
-                                        {
-                                            text: true,
-                                            onClick: () => {
-                                                curDeleteAddressId.value = row.id;
-                                                showDeleteAccount.value = true;
-                                            }
-                                        },
-                                        { default: () => t('delete') }
-                                    )
-                                }
-                            ]
-                        }
-                    ]
-                })
-            ])
-        }
-    }
-])
+        width: compact.value ? 60 : undefined,
+        render: renderActions,
+    },
+].filter(column => !compact.value || column.type === 'selection' || column.key === 'name' || column.key === 'actions'))
 
 watch([page, pageSize], async () => {
     await fetchData()
@@ -495,7 +434,7 @@ onMounted(async () => {
 </script>
 
 <template>
-    <div style="margin-top: 10px;">
+    <div ref="pane" style="margin-top: 10px;" :class="{ 'private-accounts': privateSite }">
         <AddressCredentialModal v-model:show="showEmailCredential" :address="curEmailAddress"
             :jwt="curEmailCredential" />
         <n-modal v-model:show="showDeleteAccount" preset="dialog" :title="t('deleteMailbox')">
@@ -536,7 +475,8 @@ onMounted(async () => {
         </n-modal>
         <n-input-group style="margin-bottom: 10px;">
             <n-input v-model:value="addressQuery" clearable :placeholder="t('addressQueryTip')"
-                @keydown.enter="searchData" />
+                :input-props="{ 'aria-label': t('emailAddress'), autocapitalize: 'none', spellcheck: false }"
+                @keydown.enter="!$event.isComposing && searchData()" @clear="addressQuery = ''; searchData()" />
             <n-button @click="searchData" type="primary" tertiary>
                 {{ t('query') }}
             </n-button>
@@ -571,16 +511,26 @@ onMounted(async () => {
                 {{ t('selectedItems') }}: {{ selectedCount }}
             </n-tag>
         </n-space>
-        <div style="overflow: auto;">
-            <div style="display: inline-block;">
+        <div :class="{ 'account-navigation': privateSite }">
+            <template v-if="privateSite">
+                <span>{{ t('itemCount') }}: {{ numberFormat.format(count) }}</span>
+                <n-button v-if="narrow" tertiary size="small" @click="fullTable = !fullTable">
+                    <template #icon><n-icon :component="compact ? TableRowsOutlined : ViewListOutlined" /></template>
+                    {{ t(compact ? 'tableView' : 'listView') }}
+                </n-button>
+            </template>
+            <div v-if="!privateSite || count > 20 || page > 1" class="page-controls">
                 <n-pagination v-model:page="page" v-model:page-size="pageSize" :item-count="count"
-                    :page-sizes="[20, 50, 100]" show-size-picker>
-                    <template #prefix="{ itemCount }">
+                    :page-slot="narrow ? 5 : 9" :page-sizes="[20, 50, 100]" show-size-picker>
+                    <template v-if="!privateSite" #prefix="{ itemCount }">
                         {{ t('itemCount') }}: {{ itemCount }}
                     </template>
                 </n-pagination>
             </div>
+        </div>
+        <div style="overflow: auto;">
             <n-data-table v-model:checked-row-keys="checkedRowKeys" :columns="columns" :data="data" :bordered="false"
+                :class="{ 'account-list': compact }" :size="compact ? 'small' : 'medium'"
                 :row-key="row => row.id" remote @update:sorter="handleSorterChange" embedded />
         </div>
 
@@ -606,5 +556,32 @@ onMounted(async () => {
 
 .n-data-table {
     min-width: 1000px;
+}
+.page-controls { display: inline-block; max-width: 100%; overflow: auto; vertical-align: middle; }
+.account-navigation {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin: 14px 0;
+    min-height: 28px;
+    font-variant-numeric: tabular-nums;
+}
+.account-navigation .n-pagination { margin: 0; flex-wrap: wrap; justify-content: center; row-gap: 8px; }
+.private-accounts :deep(.n-input__input-el) { text-align: left; }
+.private-accounts :deep(.n-data-table-td) { font-variant-numeric: tabular-nums; }
+.private-accounts :deep(.account-count) { font-size: 13px; min-height: 32px; white-space: nowrap; }
+.private-accounts :deep(.account-count strong) { margin-right: 6px; font-size: 15px; font-weight: 650; }
+.private-accounts :deep(.account-count.empty) { display: inline-flex; align-items: center; color: var(--n-th-text-color); }
+.account-list.n-data-table { min-width: 0; }
+.account-list :deep(.account-summary) { padding-block: 4px; }
+.account-list :deep(.account-summary > strong) { overflow-wrap: anywhere; font-size: 15px; font-weight: 600; }
+.account-list :deep(.account-volumes) { display: flex; flex-wrap: wrap; gap: 0 16px; margin-top: 3px; }
+.account-list :deep(.account-count strong) { margin: 0 0 0 6px; }
+.account-list :deep(.account-more) { width: 40px; height: 40px; padding: 0; font-size: 20px; }
+.account-list :deep(.account-more .n-button__icon) { margin-right: 0; }
+@media (max-width: 560px) {
+    .account-navigation .page-controls { flex-basis: 100%; margin-top: 5px; }
 }
 </style>

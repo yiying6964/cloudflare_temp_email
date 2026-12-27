@@ -11,6 +11,9 @@ importers:
       '@fingerprintjs/fingerprintjs':
         specifier: ^5.3.0
         version: 5.3.0
+      '@fontsource-variable/dm-sans':
+        specifier: 6.0.0
+        version: 6.0.0
       '@simplewebauthn/browser':
         specifier: ^13.3.0
         version: 13.3.0
@@ -902,6 +905,9 @@ packages:
 
   '@fingerprintjs/fingerprintjs@5.3.0':
     resolution: {integrity: sha512-goxeuSCF/LR8E/lcsCh/YTjhlFW7AOhj4A9RQ5GHpBOKwkX/OG3z8mY5ADR1xGVRB5bSEJB66WNh5eBwehx2nQ==}
+
+  '@fontsource-variable/dm-sans@6.0.0':
+    resolution: {integrity: sha512-4sap7Cq1XKLu7z6Gf2C8+S6uuaUt8m9OJ2uC64agNtA6TVzDkqziPjj2I4A703RBj2Rj/7H7n45ToDKcV5EbFA==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -4012,6 +4018,8 @@ snapshots:
   '@exodus/bytes@1.16.0': {}
 
   '@fingerprintjs/fingerprintjs@5.3.0': {}
+
+  '@fontsource-variable/dm-sans@6.0.0': {}
 
   '@img/colour@1.1.0': {}
 

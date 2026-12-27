@@ -52,6 +52,8 @@ const props = defineProps({
   },
   enableMailProcessing: Boolean,
   privateView: Boolean,
+  bodyZoom: Number,
+  inlineFullscreen: Boolean,
   busy: Boolean,
   saveAccountLabel: { type: Function, default: null },
   // 回调函数 props
@@ -134,6 +136,7 @@ const plainOnly = computed(() => props.mail.hasHtml === false && !translated.val
 const renderText = computed(() => plainOnly.value || (showTextMail.value && (!props.privateView || props.mail.text)));
 const textBody = computed(() => props.mail.text || (plainOnly.value ? props.mail.message : '')
   || (props.privateView ? t('emptyBody') : ''));
+const readingStyle = computed(() => props.bodyZoom ? { '--body-zoom': props.bodyZoom / 100 } : undefined);
 
 // Changes to the label, star or read state do not change the HTML being sanitized.
 const htmlBody = computed(() => translated.value?.html ?? props.mail.message);
@@ -179,9 +182,11 @@ const toggleTextMail = () => {
 };
 
 const openFullscreen = () => {
+  if (showMoreActions.value) closeMoreActions();
   showFullscreen.value = true;
-  closeMoreActions();
 };
+
+const closeFullscreen = () => { showFullscreen.value = false; };
 
 const openMailDetails = () => {
   showMailDetails.value = true;
@@ -212,7 +217,7 @@ const handleSaveToS3 = async (filename, blob) => {
 
 <template>
   <div class="mail-content-renderer">
-    <slot name="header">
+    <slot v-if="!$slots.pageHeader" name="header">
     <div class="mail-details">
       <MailAccount v-if="mail.account_status" :mail="mail" :save-label="saveAccountLabel" />
       <div class="mail-address">
@@ -266,6 +271,10 @@ const handleSaveToS3 = async (filename, blob) => {
       </n-button>
       <div class="mail-secondary-actions">
         <n-space align="center" :wrap="false" :size="4">
+          <n-button v-if="inlineFullscreen" size="small" quaternary :color="neutralActionColor"
+            :title="t('fullscreen')" :aria-label="t('fullscreen')" @click="openFullscreen">
+            <template #icon><n-icon :component="FullscreenRound" /></template>
+          </n-button>
           <n-popover v-model:show="showMoreActions" trigger="click" placement="bottom-end" :show-arrow="false">
             <template #trigger>
               <n-button ref="moreActionsButton" size="small" quaternary :color="neutralActionColor" :title="t('moreActions')" :aria-label="t('moreActions')"
@@ -291,7 +300,7 @@ const handleSaveToS3 = async (filename, blob) => {
                 <template #icon><n-icon :component="TextSnippetRound" /></template>
                 {{ showTextMail ? t('showHtmlMail') : t('showTextMail') }}
               </n-button>
-              <n-button block quaternary size="small" @click="openFullscreen">
+              <n-button v-if="!inlineFullscreen" block quaternary size="small" @click="openFullscreen">
                 <template #icon><n-icon :component="FullscreenRound" /></template>
                 {{ t('fullscreen') }}
               </n-button>
@@ -314,37 +323,41 @@ const handleSaveToS3 = async (filename, blob) => {
       </div>
     </n-flex>
 
-    <!-- 外部资源阻断提示 -->
-    <n-alert v-if="!renderText && processedMail.blocked" type="warning" :show-icon="false" :bordered="false"
-      class="remote-images-banner">
-      <n-space align="center" justify="space-between">
-        <span>{{ t('remoteImagesBlocked', { count: processedMail.blocked }) }}</span>
-        <n-button size="tiny" tertiary type="warning" @click="handleLoadRemoteImages">
-          <template #icon>
-            <n-icon :component="ImageRound" />
-          </template>
-          {{ t('loadRemoteImages') }}
-        </n-button>
-      </n-space>
-    </n-alert>
+    <div class="message-flow" :class="{ 'reader-page': $slots.pageHeader }">
+      <slot name="pageHeader" />
+      <!-- 外部资源阻断提示 -->
+      <n-alert v-if="!renderText && processedMail.blocked" type="warning" :show-icon="false" :bordered="false"
+        class="remote-images-banner">
+        <n-space align="center" justify="space-between">
+          <span>{{ t('remoteImagesBlocked', { count: processedMail.blocked }) }}</span>
+          <n-button size="tiny" tertiary type="warning" @click="handleLoadRemoteImages">
+            <template #icon>
+              <n-icon :component="ImageRound" />
+            </template>
+            {{ t('loadRemoteImages') }}
+          </n-button>
+        </n-space>
+      </n-alert>
 
-    <!-- AI 提取信息 -->
-    <AiExtractInfo :metadata="mail.metadata" />
+      <!-- AI 提取信息 -->
+      <AiExtractInfo :metadata="mail.metadata" />
 
-    <!-- 邮件内容 -->
-    <div class="mail-content" :class="{ 'dark-mode': isDark }" :lang="translated?.language">
-      <div v-if="canProcessMail" role="status" class="mail-processing-status">
-        <n-alert v-if="processingError" type="error" :bordered="false">{{ processingError }}</n-alert>
-        <n-alert v-if="summary" type="info" :bordered="false" :show-icon="false" closable
-          :title="aiT('summary')" @close="closeSummary">
-          <div class="mail-processing-summary" :lang="summary.language">{{ summary.text }}</div>
-        </n-alert>
+      <!-- 邮件内容 -->
+      <div class="mail-content" :class="{ 'dark-mode': isDark, 'private-content': !!readingStyle }"
+        :style="readingStyle" :lang="translated?.language">
+        <div v-if="canProcessMail" role="status" class="mail-processing-status">
+          <n-alert v-if="processingError" type="error" :bordered="false">{{ processingError }}</n-alert>
+          <n-alert v-if="summary" type="info" :bordered="false" :show-icon="false" closable
+            :title="aiT('summary')" @close="closeSummary">
+            <div class="mail-processing-summary" :lang="summary.language">{{ summary.text }}</div>
+          </n-alert>
+        </div>
+        <pre v-if="showTranslatedText" class="mail-text mail-translation" :lang="translated.language">{{ translated.text }}</pre>
+        <pre v-else-if="renderText" class="mail-text">{{ textBody }}</pre>
+        <iframe v-else-if="useIframeShowMail" :title="t('mailBody')" :srcdoc="processedMail.message" class="mail-iframe" sandbox="allow-same-origin allow-popups" referrerpolicy="no-referrer">
+        </iframe>
+        <ShadowHtmlComponent v-else :key="mail.id" :htmlContent="processedMail.message" :isDark="isDark" class="mail-html" />
       </div>
-      <pre v-if="showTranslatedText" class="mail-text mail-translation" :lang="translated.language">{{ translated.text }}</pre>
-      <pre v-else-if="renderText" class="mail-text">{{ textBody }}</pre>
-      <iframe v-else-if="useIframeShowMail" :title="t('mailBody')" :srcdoc="processedMail.message" class="mail-iframe" sandbox="allow-same-origin allow-popups" referrerpolicy="no-referrer">
-      </iframe>
-      <ShadowHtmlComponent v-else :key="mail.id" :htmlContent="processedMail.message" :isDark="isDark" class="mail-html" />
     </div>
   </div>
 
@@ -373,10 +386,13 @@ const handleSaveToS3 = async (filename, blob) => {
     </n-descriptions>
   </n-modal>
 
-  <n-drawer v-model:show="showFullscreen" width="100%" placement="bottom" :trap-focus="false" :block-scroll="false"
-    style="height: 100vh;">
-    <n-drawer-content :title="translated?.subject ?? mail.subject" closable>
-      <div class="fullscreen-mail-content" :class="{ 'dark-mode': isDark }" :lang="translated?.language">
+  <n-drawer v-model:show="showFullscreen" width="100%" placement="bottom" :trap-focus="!!$slots.focusHeader" :block-scroll="false"
+    style="height: 100vh; height: 100dvh;">
+    <n-drawer-content :title="$slots.focusHeader ? undefined : (translated?.subject ?? mail.subject)"
+      :closable="!$slots.focusHeader" :body-content-style="$slots.focusHeader ? { padding: 0 } : undefined">
+      <div class="fullscreen-mail-content" :class="{ 'dark-mode': isDark, 'private-content': !!readingStyle }"
+        :style="readingStyle" :lang="translated?.language">
+        <slot name="focusHeader" :close="closeFullscreen" />
         <pre v-if="showTranslatedText" class="mail-text mail-translation" :lang="translated.language">{{ translated.text }}</pre>
         <pre v-else-if="renderText" class="mail-text">{{ textBody }}</pre>
         <iframe v-else-if="useIframeShowMail" :title="t('mailBody')" :srcdoc="processedMail.message" class="mail-iframe" sandbox="allow-same-origin allow-popups" referrerpolicy="no-referrer">
@@ -426,6 +442,13 @@ const handleSaveToS3 = async (filename, blob) => {
   gap: 10px;
   min-width: 0;
 }
+
+.message-flow:not(.reader-page) { display: contents; }
+.private-content { font-size: 16px; line-height: 1.85; }
+.private-content > .mail-text { font-size: calc(1em * var(--body-zoom)); overflow-wrap: anywhere; }
+/* Scale the outer document, not the sender's markup or the surrounding controls. */
+.private-content > .mail-html, .private-content > .mail-iframe { zoom: var(--body-zoom); }
+.private-content > .mail-html { font: inherit; }
 
 .mail-details {
   font-size: 13px;
@@ -541,4 +564,16 @@ const handleSaveToS3 = async (filename, blob) => {
 .fullscreen-mail-content .mail-iframe {
   min-height: calc(100vh - 120px);
 }
+
+.fullscreen-mail-content.private-content {
+  box-sizing: border-box;
+  width: min(100%, 872px);
+  height: auto;
+  min-height: 100dvh;
+  overflow: visible;
+  margin-inline: auto;
+  padding: 0 clamp(17px, 5vw, 46px) max(40px, env(safe-area-inset-bottom));
+}
+.fullscreen-mail-content.private-content > .mail-html { height: auto; border-radius: 8px; }
+.fullscreen-mail-content.private-content.dark-mode > .mail-html { box-sizing: border-box; padding: 18px; }
 </style>

@@ -5,6 +5,12 @@ This optional admin view brings together mail from several accounts. It is not a
 ## Using the inbox
 
 - Open `/admin` for the inbox. Admin settings and statistics use the classic console, also available at `/admin?view=classic`.
+- Use **Aa** in the top bar (or the reading toolbar on phones) to choose one of three interface sizes and zoom the message independently from 80% to 160%. **Reset sizes** affects only these two choices. Text and sidebar preferences stay in this browser; they do not change the original message.
+- For longer mail, select **Fullscreen** in the toolbar (**More actions** on phones). The centered reader shares its zoom level with the regular view. Select **Exit full screen** or press `Esc` to return.
+- On desktop, use the button next to the site name to hide or show the sidebar. In split view, drag the divider or focus it and use the left and right arrow keys. On small screens, open mailbox navigation from the top left.
+- On narrow screens the mailbox list shows receiving addresses, exact incoming and outgoing counts, and actions. Switch to **Full table** for dates, sources and sorting without losing selections. Use **Unified inbox** at the top to return.
+- Statistics shows totals and fixed activity windows above the charts. The **Daily trends** date range is in UTC and only affects the charts below.
+- In the message header, the sender address starts a search. Select the identified **source account** to filter by the forwarding mailbox, or select it again to clear that filter. This changes neither labels nor forwarding rules. Narrow lists may shorten addresses in the middle; the header shows the full address.
 - The sidebar lists sources detected in **received messages**. This does not prove that forwarding is still enabled. Missing or conflicting evidence appears as Unknown. Headers are not an authorization mechanism, nor can this view diagnose a rejection before delivery to the Worker.
 - Select an account, or combine source, destination, folder and time in the filter menu. Search covers indexed subjects, senders, source and receiving addresses, labels, and the first 280 characters of each preview across pages. It does not search complete bodies or attachments. Percent and underscore are literal characters.
 - Combine unread, starred or attachment folders with a source in either order. Select the same source again to clear it. All and Unknown clear the source. Sidebar counts reflect the folder/source intersection; the list total includes other constraints such as dates, text and destination.

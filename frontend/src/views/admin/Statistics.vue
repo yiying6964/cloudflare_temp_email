@@ -1,9 +1,10 @@
 <script setup>
-import { computed, defineAsyncComponent, ref, useId, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, useId, watch } from 'vue'
 import { useAsyncState } from '@vueuse/core'
 import { useThemeVars } from 'naive-ui'
 import { DateRangeOutlined, KeyboardArrowDownOutlined, RefreshOutlined } from '@vicons/material'
 import { useScopedI18n } from '@/i18n/app'
+import { useGlobalState } from '@/store'
 import { api } from '../../api'
 const StatisticsTrend = defineAsyncComponent(() => import('./StatisticsTrend.vue'))
 const chartGroup = `statistics-${useId()}`
@@ -11,6 +12,7 @@ const chartGroup = `statistics-${useId()}`
 const DAY = 86400000
 const presets = [{ days: 1, label: 'today' }, { days: 7, label: 'days7' }, { days: 30, label: 'days30' }]
 const { t, locale } = useScopedI18n('views.admin.Statistics')
+const { openSettings } = useGlobalState()
 const numberFormat = computed(() => new Intl.NumberFormat(locale.value))
 const format = value => numberFormat.value.format(value)
 const theme = useThemeVars()
@@ -19,6 +21,8 @@ const presetRange = (days, today = utcDay()) => [new Date(Date.parse(today) - (d
 const range = ref(presetRange(7))
 const preset = ref(presets[1])
 const showTime = ref(false)
+const rangeButton = ref(null)
+const timePanel = ref(null)
 const draftRange = ref([...range.value])
 const totalMetrics = ['mailCount', 'addressCount', 'userCount', 'sendMailCount',
     'activeAddressCount7days', 'activeAddressCount30days', 'activeUserCount7days', 'activeUserCount30days']
@@ -35,6 +39,8 @@ const panels = computed(() => [
 ])
 const colors = computed(() => ({
     '--text': theme.value.textColor1, '--line': theme.value.borderColor,
+    '--muted': theme.value.textColor2, '--accent': theme.value.primaryColor,
+    '--tint': theme.value.actionColor,
 }))
 
 const fetchDashboard = async (params, previousTotals) => {
@@ -82,25 +88,44 @@ const applyRange = (_, dates) => {
     preset.value = null
     range.value = dates
 }
-watch(showTime, value => { if (value) draftRange.value = [...range.value] })
+function closeRange() {
+    showTime.value = false
+    rangeButton.value?.$el.focus({ preventScroll: true })
+}
+watch(showTime, async value => {
+    if (!value) return
+    draftRange.value = [...range.value]
+    await nextTick()
+    timePanel.value?.querySelector('.quick-ranges button')?.focus({ preventScroll: true })
+})
 watch([from, to, refreshVersion], ([, , version], [, , previousVersion] = []) => {
     if (!syncPresetRange()) fetchStatistics(version !== previousVersion)
 }, { immediate: true })
 </script>
 
 <template>
-    <section class="dashboard" :style="colors" :aria-busy="loading">
+    <section class="dashboard" :class="{ 'mail-stats': openSettings.enablePrivateInbox }" :style="colors" :aria-busy="loading">
+        <dl v-if="openSettings.enablePrivateInbox" class="totals summary">
+            <div v-for="key in totalMetrics" :key="key">
+                <dt>{{ t(key) }}</dt>
+                <dd v-if="totals?.[key] != null">{{ format(totals[key]) }}</dd>
+                <dd v-else-if="loading"><n-skeleton height="1em" width="60%" /></dd>
+                <dd v-else>—</dd>
+            </div>
+        </dl>
         <div class="filters">
+            <h2 v-if="openSettings.enablePrivateInbox">{{ t('dailyTrends') }} <small>UTC</small></h2>
             <div class="toolbar-actions">
                 <n-popover v-model:show="showTime" trigger="click" placement="bottom-end" :show-arrow="false" :style="{ padding: 0 }">
                     <template #trigger>
-                        <n-button :disabled="loading" :aria-label="t('dateRange')" :aria-expanded="showTime" aria-haspopup="dialog" :title="`${from} – ${to}`">
+                        <n-button ref="rangeButton" :disabled="loading" :aria-label="t('dateRange')" :aria-expanded="showTime"
+                            aria-haspopup="dialog" :title="`${from} – ${to}`" @keydown.esc.stop="closeRange">
                             <template #icon><n-icon :component="DateRangeOutlined" /></template>
                             {{ rangeLabel }}<n-icon :component="KeyboardArrowDownOutlined" />
                         </n-button>
                     </template>
-                    <div class="time-panel" role="dialog" :aria-label="t('dateRange')" @keydown.esc="showTime = false">
-                        <n-scrollbar style="max-height: 60vh">
+                    <div ref="timePanel" class="time-panel" role="dialog" :aria-label="t('dateRange')" @keydown.esc.stop="closeRange">
+                        <n-scrollbar style="max-height: calc(50dvh - 34px)">
                             <div class="quick-ranges">
                                 <n-button v-for="option in presets" :key="option.days" size="small" :type="preset?.days === option.days ? 'primary' : 'default'"
                                     :secondary="preset?.days === option.days" @click="selectPreset(option)">{{ t(option.label) }}</n-button>
@@ -120,7 +145,7 @@ watch([from, to, refreshVersion], ([, , version], [, , previousVersion] = []) =>
             </div>
         </div>
         <n-alert v-if="loadError" type="error" class="error">{{ loadError }}</n-alert>
-        <div class="totals">
+        <div v-if="!openSettings.enablePrivateInbox" class="totals">
             <n-card v-for="key in totalMetrics" :key="key" size="small">
                 <n-statistic :label="t(key)" :value="totals?.[key] != null ? format(totals[key]) : undefined" tabular-nums>
                     <template v-if="totals?.[key] == null" #default><n-skeleton v-if="loading" height="30px" width="100px" /><span v-else>—</span></template>
@@ -145,12 +170,39 @@ watch([from, to, refreshVersion], ([, , version], [, , previousVersion] = []) =>
 .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; margin-bottom: 20px; }
 .error { margin-bottom: 20px; }
+.mail-stats.dashboard { padding: 0; }
+.mail-stats .summary {
+    gap: 0;
+    margin: 6px 0 26px;
+    border-radius: 14px;
+    background: var(--tint);
+    overflow-wrap: anywhere;
+}
+.summary > div { padding: 15px 22px; min-width: 0; }
+.summary > div:nth-child(n+5) { border-top: 1px solid var(--line); }
+.summary dt { font-size: 14px; line-height: 1.45; color: var(--muted); }
+.summary dd { margin: 4px 0 0; font-weight: 650; font-size: 25px; line-height: 1.3; letter-spacing: -.025em; }
+.summary > div:first-child dd { color: var(--accent); }
+.mail-stats .filters {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+    padding: 0; margin-bottom: 14px; border: 0;
+}
+.mail-stats h2 { font-weight: 650; font-size: 18px; margin: 0; }
+.mail-stats small { color: var(--muted); font-weight: 500; font-size: 12px; margin-left: 4px; }
+.mail-stats .toolbar-actions { margin-inline-start: auto; }
+.quick-ranges { flex-wrap: wrap; }
 @media (max-width: 1024px) {
     .dashboard { padding-inline: 16px; }
 }
 @media (max-width: 650px) {
     .charts { grid-template-columns: 1fr; gap: 16px; }
     .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .mail-stats .summary { padding: 6px 0; margin-bottom: 18px; }
+    .summary > div { padding: 7px 13px; }
+    .summary dt { font-size: 13px; }
+    .summary dd { margin-top: 2px; font-size: 20px; }
+    .mail-stats h2 { font-size: 16px; }
+    .mail-stats .toolbar-actions { gap: 6px; }
     .time-panel :deep(.n-date-panel--daterange) { grid-template-areas: "left-calendar" "right-calendar" "footer" "action"; }
     .time-panel :deep(.n-date-panel__vertical-divider) { display: none; }
 }

@@ -91,22 +91,22 @@ async function submit() {
                     </g>
                 </svg>
             </section>
-            <form @submit.prevent="submit">
+            <form @submit.prevent="submit" :aria-busy="pending">
                 <h1>{{ t('title') }}</h1>
-                <p>{{ t(site ? 'siteHint' : 'adminHint') }}</p>
+                <p id="inbox-hint" aria-live="polite">{{ t(site ? 'siteHint' : 'adminHint') }}</p>
                 <label for="inbox-password">{{ label }}</label>
-                <div class="password">
+                <div class="password" :class="{ invalid: failed }">
                     <n-icon :component="LockOutlined" />
                     <input id="inbox-password" ref="input" v-model="password" :type="visible ? 'text' : 'password'"
                         :disabled="pending" :aria-invalid="failed" autocomplete="current-password" required
-                        :placeholder="label" @input="failed = false" />
+                        aria-describedby="inbox-hint" aria-errormessage="inbox-error" @input="failed = false" />
                     <button type="button" class="ib-icon" :aria-label="t(visible ? 'hidePassword' : 'showPassword')"
                         :aria-pressed="visible" @click="visible = !visible">
                         <n-icon :component="visible ? VisibilityOffOutlined : VisibilityOutlined" />
                     </button>
                 </div>
                 <Turnstile v-if="openSettings.enableGlobalTurnstileCheck" :key="String(site)" ref="challenge" v-model:value="token" />
-                <div class="error" role="alert">{{ failed ? t('loginFailed') : '' }}</div>
+                <div id="inbox-error" class="error" role="alert">{{ failed ? t('loginFailed') : '' }}</div>
                 <button class="ib-primary" type="submit" :disabled="pending || !password">
                     <n-spin v-if="pending" :size="17" />
                     {{ t(site ? 'continue' : 'enter') }}<n-icon :component="EastRound" />
@@ -121,34 +121,83 @@ async function submit() {
 
 <style scoped>
 .access {
-    min-height: 100dvh; display: flex; flex-direction: column;
-    background: radial-gradient(closest-side at 28% 49%, var(--active), transparent 110%),
-        linear-gradient(120deg, var(--rail), var(--surface) 72%);
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    background:
+        radial-gradient(ellipse at 20% 48%, var(--active) 0, transparent 48%),
+        linear-gradient(125deg, var(--rail) 4%, var(--surface) 78%);
 }
-header { padding: 30px clamp(24px, 5vw, 80px); display: flex; align-items: center; justify-content: space-between; }
-main { flex: 1; width: min(90%, 990px); margin: auto; padding: 32px 0 12vh; display: grid; align-items: center;
-    grid-template-columns: 1.15fr 1fr; gap: clamp(36px, 7vw, 105px); }
-.stationery { color: var(--accent); }
-.stationery svg { display: block; width: 100%; }
-form { background: var(--surface); padding: clamp(24px, 3.4vw, 46px); border-radius: 22px; border: 1px solid var(--line);
-    box-shadow: 0 20px 54px -22px #18493528; }
-h1 { font-size: 27px; margin: 0; letter-spacing: -.6px; line-height: 1.4; }
-p { margin: 10px 0 28px; color: var(--muted); line-height: 1.7; }
-label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
-.password { display: flex; align-items: center; gap: 10px; border: 1px solid var(--field-line); padding: 5px 8px 5px 13px; border-radius: 10px; color: var(--muted); font-size: 18px; }
+header { padding: 28px clamp(24px, 5vw, 80px); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+main {
+    flex: 1;
+    width: min(90%, 1000px);
+    margin: auto;
+    padding: 28px 0 12vh;
+    display: grid;
+    align-items: center;
+    grid-template-columns: minmax(0, 1.12fr) minmax(340px, 1fr);
+    gap: clamp(38px, 6vw, 92px);
+}
+.stationery { position: relative; isolation: isolate; color: var(--accent); }
+.stationery::before {
+    content: '';
+    position: absolute;
+    inset: -10% -5%;
+    z-index: -1;
+    background: radial-gradient(var(--dot) .8px, transparent 1px) center / 17px 17px;
+    mask-image: radial-gradient(ellipse, #000 26%, transparent 73%);
+    opacity: .25;
+}
+.stationery svg { display: block; width: 100%; filter: drop-shadow(0 18px 24px #0a584411); }
+form {
+    width: 100%;
+    max-width: 448px;
+    background: var(--surface);
+    padding: clamp(26px, 3.5vw, 46px);
+    border-radius: 22px;
+    border: 1px solid var(--line);
+    box-shadow: 0 18px 52px -20px #17463726, 0 2px 4px #17463704;
+}
+h1 { font-size: clamp(25px, 2.4vw, 31px); font-weight: 670; margin: 0; line-height: 1.35; text-wrap: balance; }
+p { margin: 11px 0 28px; color: var(--muted); font-size: 15px; line-height: 1.75; text-wrap: pretty; }
+label { display: block; font-size: 14px; font-weight: 590; margin-bottom: 9px; }
+.password {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border: 1px solid var(--field-line);
+    padding: 6px 7px 6px 14px;
+    border-radius: 11px;
+    color: var(--muted);
+    font-size: 20px;
+    transition: border-color .15s, box-shadow .15s;
+}
 .password:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--active); }
-input { color: var(--ink); width: 100%; min-width: 0; font-size: 16px; background: transparent; border: none; outline: none !important; }
-input::placeholder { font-size: 14px; }
-.error { min-height: 27px; padding-top: 4px; color: var(--danger); font-size: 12px; }
-form .ib-primary { width: 100%; min-height: 45px; font-weight: 600; }
-a { display: flex; width: fit-content; margin: 24px auto 0; align-items: center; gap: 7px; color: var(--muted); text-decoration: none; font-size: 13px; }
+.password.invalid { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 10%, transparent); }
+input { width: 100%; min-width: 0; height: 35px; color: var(--ink); font-size: 16px; background: transparent; border: none; outline: none; }
+input[type=password] { letter-spacing: .13em; }
+.error { min-height: 26px; padding-top: 4px; color: var(--danger); font-size: 13px; }
+form .ib-primary { width: 100%; min-height: 48px; font-weight: 620; font-size: 16px; border-radius: 11px; }
+form .ib-primary:disabled { opacity: 1; color: var(--muted); background: var(--hover); }
+a { display: flex; width: fit-content; margin: 22px auto 0; align-items: center; gap: 7px; color: var(--muted); text-decoration: none; font-size: 14px; min-height: 32px; }
 a:hover { color: var(--accent); }
-a .n-icon { font-size: 17px; }
-@media (max-width: 780px) {
-    header { padding: 22px 18px; }
-    main { display: flex; flex-direction: column; gap: 8px; justify-content: center; width: min(92%, 420px); padding: 5px 0 8vh; }
-    form { width: 100%; }
-    .stationery { width: min(39vw, 155px); }
+a .n-icon { font-size: 18px; }
+@media (prefers-reduced-motion: no-preference) {
+    .stationery svg { animation: arrive .45s ease-out; }
+    @keyframes arrive { from { opacity: .25; transform: translate(-6px, 14px) rotate(-2deg); } }
 }
-@media (max-height: 620px) { .stationery { display: none; } main { display: flex; padding: 12px 0 24px; justify-content: center; } }
+@media (max-width: 780px) {
+    header { padding: calc(17px + env(safe-area-inset-top)) 18px 17px; }
+    main { display: flex; flex-direction: column; justify-content: center; gap: 10px; width: min(92%, 420px); padding: 6px 0 max(7vh, env(safe-area-inset-bottom)); }
+    form { padding: 26px 22px 22px; border-radius: 18px; }
+    p { margin-block: 8px 23px; text-wrap: balance; font-size: 14px; }
+    .stationery { width: min(40vw, 154px); }
+}
+@media (max-height: 620px) {
+    .stationery { display: none; }
+    header { padding-block: 12px; }
+    main { display: flex; padding: 12px 0 24px; justify-content: center; }
+    form { padding-block: 22px; }
+}
 </style>

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
+import { useWindowSize, watchDebounced } from '@vueuse/core';
 import { useScopedI18n } from '@/i18n/app'
 import { useRouter } from 'vue-router'
 
@@ -39,6 +40,21 @@ const {
 } = useGlobalState()
 const message = useMessage()
 const router = useRouter()
+const navigation = ref(null)
+const subNavigation = ref(null)
+const { width } = useWindowSize()
+const placement = computed(() => {
+  const vertical = ['left', 'right'].includes(globalTabplacement.value)
+  return openSettings.value.enablePrivateInbox && width.value < 768 && vertical ? 'top' : globalTabplacement.value
+})
+// A centered tab strip changes its offset when it switches to horizontal scrolling.
+watchDebounced(width, () => {
+  if (!openSettings.value.enablePrivateInbox) return
+  for (const tabs of [navigation.value, subNavigation.value]) {
+    tabs?.syncBarPosition()
+    tabs?.scrollToCurrentTab()
+  }
+}, { debounce: 120, flush: 'post' })
 
 const SendMail = defineAsyncComponent(() => {
   loading.value = true;
@@ -108,7 +124,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div v-if="openSettings.fetched && userSettings.fetched">
+  <div v-if="openSettings.fetched && userSettings.fetched" :class="{ 'mail-admin': openSettings.enablePrivateInbox }">
     <n-modal v-model:show="showAdminPasswordModal" :closable="false" :closeOnEsc="false" :maskClosable="false"
       preset="dialog" :title="t('accessHeader')">
       <p>{{ t('accessTip') }}</p>
@@ -120,9 +136,12 @@ onMounted(async () => {
         </n-button>
       </template>
     </n-modal>
-    <n-tabs v-if="showAdminPage" type="card" v-model:value="adminTab" :placement="globalTabplacement">
+    <n-tabs v-if="showAdminPage" ref="navigation" :type="openSettings.enablePrivateInbox ? 'line' : 'card'"
+      v-model:value="adminTab" :placement="placement" :show-scroll-button="openSettings.enablePrivateInbox"
+      :center-active-tab="openSettings.enablePrivateInbox">
       <n-tab-pane name="qucickSetup" :tab="t('qucickSetup')">
-        <n-tabs key="quick-setup-tabs" type="bar" justify-content="center" animated>
+        <n-tabs ref="subNavigation" key="quick-setup-tabs" type="bar" justify-content="center" animated
+          :show-scroll-button="openSettings.enablePrivateInbox">
           <n-tab-pane name="database" :tab="t('database')">
             <DatabaseManager />
           </n-tab-pane>
@@ -138,7 +157,8 @@ onMounted(async () => {
         </n-tabs>
       </n-tab-pane>
       <n-tab-pane name="account" :tab="t('mailbox_management')">
-        <n-tabs key="account-tabs" type="bar" justify-content="center" animated>
+        <n-tabs ref="subNavigation" key="account-tabs" type="bar" justify-content="center" animated
+          :show-scroll-button="openSettings.enablePrivateInbox">
           <n-tab-pane name="account" :tab="t('mailbox_list')">
             <Account />
           </n-tab-pane>
@@ -163,7 +183,8 @@ onMounted(async () => {
         </n-tabs>
       </n-tab-pane>
       <n-tab-pane v-if="showUserSystem" name="user" :tab="t('user')">
-        <n-tabs key="user-tabs" type="bar" justify-content="center" animated>
+        <n-tabs ref="subNavigation" key="user-tabs" type="bar" justify-content="center" animated
+          :show-scroll-button="openSettings.enablePrivateInbox">
           <n-tab-pane name="user_management" :tab="t('user_management')">
             <UserManagement />
           </n-tab-pane>
@@ -179,7 +200,8 @@ onMounted(async () => {
         </n-tabs>
       </n-tab-pane>
       <n-tab-pane name="mails" :tab="t('mails')">
-        <n-tabs key="mails-tabs" v-model:value="adminMailSubTab" type="bar" justify-content="center" animated>
+        <n-tabs ref="subNavigation" key="mails-tabs" v-model:value="adminMailSubTab" type="bar" justify-content="center" animated
+          :show-scroll-button="openSettings.enablePrivateInbox">
           <n-tab-pane name="mails" :tab="t('mails')">
             <Mails />
           </n-tab-pane>
@@ -207,7 +229,8 @@ onMounted(async () => {
         <RedeemCodes />
       </n-tab-pane>
       <n-tab-pane name="maintenance" :tab="t('maintenance')">
-        <n-tabs key="maintenance-tabs" type="bar" justify-content="center" animated>
+        <n-tabs ref="subNavigation" key="maintenance-tabs" type="bar" justify-content="center" animated
+          :show-scroll-button="openSettings.enablePrivateInbox">
           <n-tab-pane name="database" :tab="t('database')">
             <DatabaseManager />
           </n-tab-pane>
@@ -252,6 +275,14 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.mail-admin { padding-bottom: 24px; }
+.mail-admin > .n-tabs > :deep(.n-tabs-nav .n-tabs-tab) { font-size: 15px; }
+.mail-admin > .n-tabs > :deep(.n-tabs-nav .n-tabs-tab--active) { font-weight: 650; }
+.mail-admin :deep(.n-tabs-pane-wrapper) { min-width: 0; }
+@media (max-width: 1024px) {
+  .mail-admin { padding-inline: clamp(12px, 4vw, 18px); }
+}
+
 .n-pagination {
   margin-top: 10px;
   margin-bottom: 10px;

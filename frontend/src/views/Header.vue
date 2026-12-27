@@ -1,5 +1,6 @@
 <script setup>
-import { ref, h, computed } from 'vue'
+import { ref, h, computed, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { useScopedI18n } from '@/i18n/app'
 import { useHead } from '@unhead/vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
@@ -7,7 +8,7 @@ import { useIsMobile } from '../utils/composables'
 import {
     DarkModeFilled, LightModeFilled, MenuFilled,
     AdminPanelSettingsFilled, MonitorHeartFilled,
-    KeyboardArrowDownOutlined, OpenInNewOutlined
+    KeyboardArrowDownOutlined, OpenInNewOutlined, ArrowBackRound, InboxOutlined
 } from '@vicons/material'
 import { Envelope, GithubAlt, Language, User } from '@vicons/fa'
 
@@ -18,6 +19,7 @@ import { DEFAULT_LOCALE, isSupportedLocale, replaceLocaleInFullPath } from '../i
 import { getLocaleLabel, SUPPORTED_LOCALES } from '../i18n/locale-registry'
 import Turnstile from '../components/Turnstile.vue'
 import { NButton, NIcon } from 'naive-ui'
+import inboxMark from './admin/inbox/inbox-mark.svg'
 
 const message = useMessage()
 
@@ -27,9 +29,13 @@ const {
 } = useGlobalState()
 const route = useRoute()
 const router = useRouter()
-const isMobile = useIsMobile()
+const privateSite = computed(() => openSettings.value.enablePrivateInbox && !isTelegram.value)
+const mobile = useIsMobile()
+const tablet = useMediaQuery('(max-width: 940px)')
+const isMobile = computed(() => mobile.value || (privateSite.value && tablet.value))
 
 const showMobileMenu = ref(false)
+watch(isMobile, value => { if (!value) showMobileMenu.value = false })
 const menuValue = computed(() => {
     if (route.path.includes("user")) return "user";
     if (route.path.includes("admin")) return "admin";
@@ -110,6 +116,16 @@ const showGithubForCurrentUser = computed(() => {
     return showAdminPage.value;
 });
 
+const goToAdmin = async () => {
+    loading.value = true;
+    try {
+        await router.push(getRouterPathWithLang('/admin', locale.value));
+        showMobileMenu.value = false;
+    } finally {
+        loading.value = false;
+    }
+}
+
 const menuOptions = computed(() => [
     {
         label: () => h(NButton,
@@ -158,16 +174,11 @@ const menuOptions = computed(() => [
                 size: "small",
                 type: menuValue.value == "admin" ? "primary" : "default",
                 style: "width: 100%",
-                onClick: async () => {
-                    loading.value = true;
-                    await router.push(getRouterPathWithLang('/admin', locale.value));
-                    loading.value = false;
-                    showMobileMenu.value = false;
-                }
+                onClick: goToAdmin
             },
             {
                 default: () => openSettings.value.enablePrivateInbox ? t('unifiedInbox') : t('admin'),
-                icon: () => h(NIcon, { component: AdminPanelSettingsFilled }),
+                icon: () => h(NIcon, { component: privateSite.value ? InboxOutlined : AdminPanelSettingsFilled }),
             }
         ),
         show: showAdminPage.value,
@@ -214,6 +225,7 @@ const menuOptions = computed(() => [
 
 useHead({
     title: () => openSettings.value.title || t('title'),
+    link: () => privateSite.value ? [{ rel: 'icon', type: 'image/svg+xml', href: inboxMark }] : [],
     meta: [
         { name: "description", content: openSettings.value.description || t('title') },
     ]
@@ -243,23 +255,30 @@ const logoClick = async () => {
 
 <template>
     <div>
-        <n-page-header>
+        <n-page-header :class="{ 'mail-header': privateSite }">
             <template #title>
                 <h3>{{ openSettings.title || t('title') }}</h3>
             </template>
             <template #avatar>
                 <div @click="logoClick">
-                    <n-avatar class="header-logo" src="/logo.png" />
+                    <img v-if="privateSite" class="mail-mark" :src="inboxMark" width="38" height="38" alt="" />
+                    <n-avatar v-else class="header-logo" src="/logo.png" />
                 </div>
             </template>
             <template #extra>
-                <n-space align="center" class="header-extra">
+                <div class="header-extra">
+                    <n-button v-if="isMobile && privateSite && showAdminPage && route.name === 'admin'"
+                        class="back-to-inbox" type="primary" secondary @click="goToAdmin" :aria-label="t('unifiedInbox')">
+                        <template #icon><n-icon :component="ArrowBackRound" /></template>
+                        <span>{{ t('unifiedInbox') }}</span>
+                    </n-button>
                     <n-menu v-if="!isMobile" mode="horizontal" :options="menuOptions" responsive />
-                    <n-button v-else :text="true" @click="showMobileMenu = !showMobileMenu">
+                    <n-button v-else :text="true" :aria-label="t('menu')" :aria-expanded="showMobileMenu"
+                        @click="showMobileMenu = !showMobileMenu">
                         <template #icon>
                             <n-icon :component="MenuFilled" />
                         </template>
-                        {{ t('menu') }}
+                        <span class="menu-label">{{ t('menu') }}</span>
                     </n-button>
                     <n-dropdown v-if="!isMobile" :options="languageOptions" @select="changeLocale" trigger="click" class="header-locale-dropdown">
                         <n-button text size="small" class="header-locale-button" style="padding: 0 10px;">
@@ -284,7 +303,7 @@ const logoClick = async () => {
                         </template>
                         {{ version || 'Github' }}
                     </n-button>
-                </n-space>
+                </div>
             </template>
         </n-page-header>
         <n-drawer v-model:show="showMobileMenu" placement="top" style="height: 100vh;">
@@ -331,6 +350,13 @@ const logoClick = async () => {
     margin-left: 10px;
 }
 
+.mail-header :deep(.n-page-header) { min-height: 68px; }
+.mail-mark { display: block; }
+.mail-header h3 { margin: 0; font-size: 23px; line-height: 1.25; font-weight: 740; letter-spacing: -.045em; }
+.mail-header :deep(.n-menu-item .n-button) { font-size: 14px; font-weight: 530; }
+.back-to-inbox { padding-inline: 10px; }
+.back-to-inbox span { max-width: 29vw; overflow: hidden; text-overflow: ellipsis; }
+
 :deep(.n-page-header) {
     align-items: center;
     flex-wrap: nowrap;
@@ -364,13 +390,9 @@ const logoClick = async () => {
 }
 
 .header-extra {
-    align-items: center;
-    flex-wrap: nowrap;
-}
-
-.header-extra :deep(.n-space-item) {
     display: flex;
     align-items: center;
+    gap: 12px;
 }
 
 .header-locale-button {
@@ -468,6 +490,21 @@ const logoClick = async () => {
     .header-logo {
         margin-left: 0;
     }
+    .mail-header :deep(.n-page-header) { min-height: 60px; padding-block: 0; }
+    .mail-header .mail-mark { width: 31px; height: 31px; }
+    .mail-header h3 { font-size: 20px; }
+    .mail-header .header-extra :deep(.n-button) { min-height: 38px; }
+}
+
+@media (max-width: 359px) {
+    .mail-header .header-extra { gap: 8px; }
+    .mail-header .menu-label { display: none; }
+    .mail-header .header-extra > .n-button:last-child { width: 36px; }
+    .mail-header .header-extra > .n-button:last-child :deep(.n-button__icon) { margin-right: 0; font-size: 20px; }
+    .mail-header .mail-mark { width: 27px; height: 27px; }
+    .mail-header h3 { font-size: 18px; }
+    .mail-header .back-to-inbox { padding-inline: 6px; }
+    .mail-header :deep(.n-page-header__avatar) { margin-right: 6px; }
 }
 
 @media (max-width: 640px) {

@@ -8,6 +8,9 @@
 
 ## v1.15.0(main)
 
+- feat: |Private inbox| Refine sign-in, message rows and reader typography with a self-hosted variable font and system CJK fonts. Add three interface sizes, message zoom, centered fullscreen reading, a collapsible desktop sidebar and source filtering from the message header. Improve mobile controls and keyboard focus.
+- fix: |Mailbox management| Show exact mail counts and actions on narrow private sites while keeping the full table available. Separate dashboard totals from date-filtered trends. Fix duplicate navigation after resizing, clipped date pickers and queries containing a plus sign.
+
 - fix: |Code API| Avoid treating an unlabelled subject reference as a competing code when the body explicitly identifies a code. Preserve numeric fallback, real conflicts and account scope.
 
 - fix: |Deployment health| Briefly recheck missing release fields when requests hit an older Worker during rollout. Mail APIs and access policies are unchanged.

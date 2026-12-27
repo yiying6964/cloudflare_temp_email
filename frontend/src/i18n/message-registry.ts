@@ -1783,6 +1783,10 @@ export const MESSAGE_REGISTRY = {
     }
   },
   "views.admin.Account": {
+    "received": { "en": "Received", "zh": "收件" },
+    "sent": { "en": "Sent", "zh": "发件" },
+    "tableView": { "en": "Full table", "zh": "完整表格" },
+    "listView": { "en": "Compact list", "zh": "简洁列表" },
     "expires_at": {
       "en": "Expires At",
       "zh": "过期时间"
@@ -2011,6 +2015,7 @@ export const MESSAGE_REGISTRY = {
     }
   },
   "views.admin.Statistics": {
+    "dailyTrends": { "en": "Daily trends", "zh": "每日趋势" },
     "refresh": { "en": "Refresh", "zh": "刷新" },
     "dateRange": { "en": "Time range", "zh": "时间范围" },
     "days7": { "en": "Last 7 days", "zh": "近 7 天" },
@@ -3020,6 +3025,20 @@ export const MESSAGE_REGISTRY = {
     }
   },
   "views.admin.Inbox": {
+    "textOptions": { "zh": "字号与排版", "en": "Text and layout" },
+    "interfaceSize": { "zh": "界面字号", "en": "Interface size" },
+    "small": { "zh": "较小", "en": "Small" },
+    "regular": { "zh": "标准", "en": "Default" },
+    "large": { "zh": "较大", "en": "Large" },
+    "messageZoom": { "zh": "正文缩放", "en": "Message zoom" },
+    "exitFullscreen": { "zh": "退出全屏", "en": "Exit full screen" },
+    "zoomIn": { "zh": "放大正文", "en": "Zoom in on message" },
+    "zoomOut": { "zh": "缩小正文", "en": "Zoom out of message" },
+    "resetText": { "zh": "恢复默认", "en": "Reset sizes" },
+    "collapseNav": { "zh": "收起侧栏", "en": "Hide sidebar" },
+    "expandNav": { "zh": "展开侧栏", "en": "Show sidebar" },
+    "filterSource": { "zh": "只看这个来源", "en": "Filter by this account" },
+    "clearSource": { "zh": "取消来源筛选", "en": "Clear account filter" },
     "showPassword": { "zh": "显示密码", "en": "Show password" },
     "hidePassword": { "zh": "隐藏密码", "en": "Hide password" },
     "anySource": { "zh": "所有来源", "en": "All sources" },
@@ -3064,6 +3083,7 @@ export const MESSAGE_REGISTRY = {
     "destinations": { "zh": "全部接收地址", "en": "All receiving addresses" },
     "copyAddress": { "zh": "复制接收地址", "en": "Copy receiving address" },
     "search": { "zh": "搜索主题、发件人、账号或摘要", "en": "Search subject, sender, account or preview" },
+    "searchShort": { "zh": "搜索邮件或账号", "en": "Search mail or accounts" },
     "results": { "zh": "搜索结果", "en": "Search results" },
     "clearSearch": { "zh": "清空搜索", "en": "Clear search" },
     "filters": { "zh": "筛选邮件", "en": "Filter mail" },
@@ -3124,8 +3144,8 @@ export const MESSAGE_REGISTRY = {
     "enter": { "zh": "进入收件箱", "en": "Open inbox" },
     "continue": { "zh": "继续", "en": "Continue" },
     "loginFailed": { "zh": "验证未通过，请核对密码后重试。", "en": "Authentication failed. Check your password and try again." },
-    "siteHint": { "zh": "请输入站点访问密码，随后验证管理员身份。", "en": "Enter the site password, then verify your admin access." },
-    "adminHint": { "zh": "请输入管理员密码，查看所有来源的邮件。", "en": "Enter the admin password to read mail from all accounts." },
+    "siteHint": { "zh": "先输入站点访问密码，再输入管理员密码。", "en": "Enter the site password, then verify your admin access." },
+    "adminHint": { "zh": "输入管理员密码，查看所有邮箱的来信。", "en": "Enter the admin password to read mail from all accounts." },
     "singleInbox": { "zh": "登录单个邮箱", "en": "Sign in to one mailbox" },
     "close": { "zh": "关闭", "en": "Close" },
     "shortcuts": { "zh": "键盘快捷键", "en": "Keyboard shortcuts" }

@@ -12,12 +12,13 @@ use([LineChart, GridComponent, TooltipComponent, DataZoomComponent, AriaComponen
 const props = defineProps({ title: String, metric: String, color: String, points: Array, group: String })
 const { t, locale } = useScopedI18n('views.admin.Statistics')
 const theme = useThemeVars()
-const format = value => new Intl.NumberFormat(locale.value).format(value)
+const numberFormat = computed(() => new Intl.NumberFormat(locale.value))
+const format = value => numberFormat.value.format(value)
 const total = computed(() => props.points.reduce((n, point) => n + point[props.metric], 0))
 const option = computed(() => ({
     animation: false,
     color: [props.color],
-    textStyle: { fontFamily: 'inherit' },
+    textStyle: { fontFamily: theme.value.fontFamily },
     aria: { enabled: true, label: { description: t('chartLabel', { title: props.title, count: format(total.value) }) } },
     grid: { top: 12, right: 12, bottom: 28, left: 48 },
     tooltip: { trigger: 'axis', renderMode: 'richText', backgroundColor: theme.value.popoverColor,

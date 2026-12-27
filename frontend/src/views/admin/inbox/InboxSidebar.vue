@@ -7,6 +7,7 @@ import { useScopedI18n } from '@/i18n/app';
 import { useGlobalState } from '@/store';
 import { formatDate, sourceTone, selectSource, selectFolder } from './inbox-utils';
 import { storageLimits, storageStatus, displayBytes } from '../d1-storage';
+import InboxAddress from './InboxAddress.vue';
 
 const props = defineProps({ box: { type: Object, required: true }, drawer: Boolean });
 const emit = defineEmits(['close', 'settings', 'filter']);
@@ -96,8 +97,8 @@ async function copyDestination() {
                     @click="emit('filter', selectSource(box.filters, item.address))">
                     <span class="source-marker"><span class="ib-dot" /></span>
                     <span class="account-name">
-                        <span class="ib-truncate">{{ item.label || item.address }}</span>
-                        <span v-if="item.label" class="ib-truncate email">{{ item.address }}</span>
+                        <span v-if="item.label" class="ib-truncate" dir="auto">{{ item.label }}</span>
+                        <InboxAddress :address="item.address" :class="{ email: item.label }" />
                     </span>
                     <span class="count">{{ item[sourceField] }}</span>
                 </button>
@@ -108,7 +109,7 @@ async function copyDestination() {
             <div v-if="destination" class="destination">
                 <span>{{ t('destination') }}</span>
                 <button type="button" :title="t('copyAddress') + ': ' + destination" :aria-label="t('copyAddress') + ': ' + destination" @click="copyDestination">
-                    <span class="ib-truncate">{{ destination }}</span>
+                    <InboxAddress :address="destination" />
                     <n-icon :component="ContentCopyRound" />
                 </button>
             </div>
@@ -121,75 +122,136 @@ async function copyDestination() {
                 <span v-if="storage.limit" class="track"><span :style="{ width: Math.min(storage.ratio, 100) + '%' }" /></span>
                 <span>{{ displayBytes(storage.bytes) }}<template v-if="storage.limit"> / {{ displayBytes(storage.limit) }}</template></span>
             </button>
-            <button type="button" class="side-item" @click="emit('settings', 'statistics')">
-                <n-icon :component="BarChartRound" /> {{ admin('statistics') }}
-            </button>
-            <button type="button" class="side-item" @click="emit('settings', 'account')">
-                <n-icon :component="SettingsOutlined" /> {{ t('settings') }}
-            </button>
+            <div class="side-links">
+                <button type="button" class="side-item" @click="emit('settings', 'statistics')">
+                    <n-icon :component="BarChartRound" /> {{ admin('statistics') }}
+                </button>
+                <button type="button" class="side-item" @click="emit('settings', 'account')">
+                    <n-icon :component="SettingsOutlined" /> {{ t('settings') }}
+                </button>
+            </div>
         </div>
     </aside>
 </template>
 
 <style scoped>
-.inbox-sidebar { min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column;
-    background: linear-gradient(175deg, var(--rail), var(--rail) 64%, var(--wash)); border-right: 1px solid var(--line); }
-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 12px 0 24px; font-size: 17px; }
-.side-content { flex: 1; overflow: auto; min-height: 0; padding: 22px 14px 10px; }
-nav { display: grid; gap: 4px; }
-.side-item { display: flex; min-width: 0; width: 100%; align-items: center; gap: 11px; padding: 0 12px; border-radius: 9px;
-    min-height: 42px; font-weight: 500; color: var(--text); transition: background .15s; }
-.side-item .n-icon { font-size: 19px; color: var(--muted); }
+.inbox-sidebar {
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: linear-gradient(175deg, var(--rail) 50%, var(--wash));
+    border-right: 1px solid var(--line);
+}
+header { display: flex; justify-content: space-between; align-items: center; padding: 12px 12px 0 24px; font-size: var(--heading); }
+.side-content { flex: 1; overflow: auto; min-height: 0; padding: 20px 13px 10px; overscroll-behavior: contain; }
+nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.side-item {
+    display: flex;
+    min-width: 0;
+    width: 100%;
+    align-items: center;
+    gap: 12px;
+    padding: 0 13px;
+    border-radius: 10px;
+    min-height: 44px;
+    font-size: var(--label);
+    font-weight: 510;
+    color: var(--text);
+    transition: background .15s;
+}
+.side-item .n-icon { font-size: 21px; color: var(--muted); }
 .side-item:hover { background: var(--hover); }
-.count { margin-inline-start: auto; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
-.side-item[aria-current] { background: var(--active); color: var(--accent); font-weight: 650; }
+.count { margin-inline-start: auto; font-variant-numeric: tabular-nums; font-size: var(--small); color: var(--muted); }
+.side-item[aria-current] { background: var(--active); color: var(--accent); font-weight: 640; }
 .side-item[aria-current] .n-icon, .side-item[aria-current] .count { color: inherit; }
-.folders .side-item[aria-current] { background: var(--brand); color: white; }
-.folders .side-item[aria-current] .count { color: #fff; }
-.source-heading { border-top: 1px solid var(--line); margin: 19px 9px 8px; padding: 18px 3px 0; display: flex; align-items: center; gap: 4px; color: var(--muted); }
-.source-heading h2 { font-size: 12px; font-weight: 600; letter-spacing: .04em; margin: 0; }
-.source-heading .ib-icon { width: 23px; height: 23px; font-size: 15px; color: inherit; }
-.source-hint { margin: 4px 12px 12px; font-size: 12px; line-height: 1.7; color: var(--muted); }
-.find-source { display: flex; align-items: center; gap: 6px; margin: 0 6px 10px; padding: 6px 8px; background: var(--surface);
-    border: 1px solid var(--line); border-radius: 7px; color: var(--muted); }
+.folders .side-item[aria-current] {
+    background: linear-gradient(105deg, var(--brand), #096e59);
+    color: white;
+    box-shadow: 0 2px 5px #123e2b12;
+}
+.folders .side-item[aria-current] .count { background: #ffffff21; border-radius: 6px; padding: 1px 7px; margin-right: -6px; }
+.source-heading {
+    border-top: 1px solid var(--line);
+    margin: 19px 10px 6px;
+    padding: 15px 3px 0;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--muted);
+}
+.source-heading h2 { font-size: var(--small); font-weight: 610; letter-spacing: .025em; margin: 0; }
+.source-heading .ib-icon { width: 28px; height: 28px; font-size: 16px; color: inherit; }
+.source-hint, .sources p { margin: 4px 12px 12px; font-size: var(--small); line-height: 1.65; color: var(--muted); }
+.find-source {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 6px 10px;
+    padding: 8px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    color: var(--muted);
+}
 .find-source:focus-within { border-color: var(--accent); }
-.find-source input { border: 0; background: transparent; color: var(--ink); min-width: 0; width: 100%; outline: none; font-size: 13px; }
-.source { font-size: 13px; font-weight: 450; min-height: 39px; gap: 10px; padding: 8px 10px 8px 13px; }
-.source-marker { display: flex; flex: none; width: 13px; align-items: center; justify-content: center; color: var(--spot); }
-.source-marker .ib-dot { width: 9px; height: 9px; }
-.account-name { min-width: 0; display: grid; line-height: 1.5; gap: 1px; }
-.email { color: var(--muted); font-size: 12px; font-weight: 400; }
-.sources p { font-size: 12px; color: var(--muted); margin: 4px 11px; line-height: 1.7; }
-.side-footer { padding: 8px 14px 16px; }
-.side-footer .side-item { min-height: 38px; font-size: 13px; }
-.destination { border-top: 1px solid var(--line); margin: 0 9px 14px; padding: 16px 3px 0; font-size: 12px; color: var(--muted); }
-.destination button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 6px;
-    margin-top: 6px; min-height: 22px; color: var(--text); font-size: 13px; }
+.find-source input { border: 0; background: transparent; color: var(--ink); min-width: 0; width: 100%; outline: none; font-size: var(--body); }
+.source { min-height: 42px; padding: 8px 12px; gap: 9px; font-size: var(--body); }
+.source-marker { flex: none; display: grid; place-items: center; width: 18px; color: var(--spot); }
+.source-marker .ib-dot { width: 9px; height: 9px; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 12%, transparent); }
+.source[aria-current] { background: var(--tint); color: var(--tone); }
+.account-name { min-width: 0; display: grid; line-height: 1.5; gap: 2px; }
+.source .mailbox-address { font-size: var(--small); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.source .email { color: var(--muted); font-size: var(--meta); font-weight: 430; }
+.side-footer { padding: 8px 13px max(12px, env(safe-area-inset-bottom)); }
+.destination { margin: 0 10px; border-top: 1px solid var(--line); padding: 17px 3px 13px; font-size: var(--meta); font-weight: 510; color: var(--muted); }
+.destination button {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 31px;
+    color: var(--text);
+    font-size: var(--body);
+    font-weight: 540;
+}
 .destination button:hover { color: var(--accent); }
-.destination .n-icon { font-size: 15px; }
-.capacity { --meter: var(--dot); display: grid; width: 100%; gap: 5px; padding: 8px 12px;
-    border-radius: 8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.destination .n-icon { font-size: 16px; }
+.capacity {
+    --meter: var(--dot);
+    display: grid;
+    width: 100%;
+    gap: 6px;
+    padding: 10px 13px;
+    border-radius: 9px;
+    color: var(--muted);
+    font-size: var(--meta);
+    font-variant-numeric: tabular-nums;
+}
 .capacity:hover { background: var(--hover); }
 .capacity.warning { --meter: var(--star); }
 .capacity.error { --meter: var(--danger); }
-.capacity-title { display: flex; justify-content: space-between; gap: 5px; color: var(--text); }
-.capacity-title strong { font-weight: 600; }
+.capacity-title { display: flex; justify-content: space-between; gap: 5px; color: var(--text); font-weight: 510; }
+.capacity-title strong { font-weight: 620; }
 .capacity.error strong { color: var(--danger); }
 .track { height: 5px; background: var(--line); overflow: hidden; border-radius: 4px; }
 .track span { display: block; height: 100%; background: var(--meter); border-radius: inherit; }
+.side-links { display: flex; flex-wrap: wrap; column-gap: 8px; padding-top: 8px; }
+.side-links .side-item { width: auto; flex-grow: 1; gap: 8px; font-size: var(--body); padding: 0 12px; min-height: 39px; }
 @media (max-height: 820px) {
-    .capacity { gap: 3px; padding-block: 3px 6px; }
-    .side-content { padding-top: 16px; }
-    .folders .side-item { min-height: 38px; }
-    .source-heading { margin-top: 13px; padding-top: 12px; }
-    .source { padding-block: 5px; }
-    .side-footer { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
-    .destination { margin-bottom: 8px; padding-top: 12px; }
+    .side-content { padding-top: 15px; }
+    .folders .side-item { min-height: 40px; }
+    .source-heading { margin-top: 13px; padding-top: 10px; }
+    .source { padding-block: 4px; }
+    .side-footer { padding-block: 3px max(8px, env(safe-area-inset-bottom)); }
+    .destination { padding-block: 11px 3px; }
+    .capacity { gap: 4px; padding-block: 5px; }
 }
-@media (max-height: 630px) {
-    .side-content { padding-top: 10px; }
-    .side-footer { padding-block: 4px; }
-    .destination { display: none; }
-    .capacity:not(.warning, .error) { display: none; }
+@media (max-height: 640px) {
+    .inbox-sidebar { overflow-y: auto; overscroll-behavior: contain; }
+    .side-content { overflow: visible; flex: none; }
+    .side-footer { margin-top: auto; }
 }
 </style>

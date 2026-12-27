@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useElementSize, useEventListener, useMediaQuery, useStorage } from '@vueuse/core';
-import { MenuRound } from '@vicons/material';
+import { MenuOpenRound, MenuRound } from '@vicons/material';
 import { useMessage } from 'naive-ui';
 import { useScopedI18n } from '@/i18n/app';
 import { useGlobalState } from '@/store';
@@ -11,6 +11,7 @@ import { formatDate } from './inbox-utils';
 import InboxBrand from './InboxBrand.vue';
 import InboxAction from './InboxAction.vue';
 import InboxUtilities from './InboxUtilities.vue';
+import InboxTypography from './InboxTypography.vue';
 import InboxSearch from './InboxSearch.vue';
 import InboxSidebar from './InboxSidebar.vue';
 import InboxList from './InboxList.vue';
@@ -27,6 +28,9 @@ const message = useMessage();
 const route = useRoute();
 const router = useRouter();
 const narrow = useMediaQuery('(max-width: 1140px)');
+const hideSidebar = useStorage('privateInboxHideSidebar', false);
+const uiSize = useStorage('privateInboxTextSize', 'regular');
+const mailZoom = useStorage('privateInboxMailZoom', 100);
 const drawer = ref(null);
 const shortcuts = ref(false);
 const logout = ref(false);
@@ -40,7 +44,7 @@ const dragWidth = ref(0);
 const minWidth = 325;
 const maxWidth = computed(() => Math.max(minWidth, Math.min(660, Math.round(width.value * .51))));
 const listWidth = computed(() => {
-    const preferred = dragWidth.value || storedWidth.value || Math.min(450, Math.max(360, Math.round(width.value * .35)));
+    const preferred = dragWidth.value || storedWidth.value || Math.min(480, Math.max(360, Math.round(width.value * .38)));
     return Math.max(minWidth, Math.min(maxWidth.value, preferred));
 });
 const onlyReader = computed(() => !box.split && !!box.active);
@@ -96,6 +100,9 @@ async function back() {
 }
 
 watch(narrow, value => { if (!value) drawer.value?.close(); });
+watch([uiSize, hideSidebar], () => {
+    if (box.active && box.split) list.value?.reveal(box.active.entry_key);
+}, { flush: 'post' });
 watch(mailListView, value => {
     if (value && !box.compact) back();
 });
@@ -127,11 +134,14 @@ useEventListener(document, 'keydown', event => {
 </script>
 
 <template>
-    <div class="workspace" :class="{ narrow, 'reading-only': onlyReader, compact: box.compact }">
+    <div class="workspace" :class="{ narrow, 'no-rail': narrow || hideSidebar }" :data-size="uiSize">
         <header v-show="!(onlyReader && box.compact)" class="masthead">
             <div class="branding">
-                <InboxAction v-if="narrow" :icon="MenuRound" :label="t('menu')" @click="drawer.showModal()" />
+                <InboxAction v-if="narrow" :icon="MenuRound" :label="t('menu')" aria-haspopup="dialog" @click="drawer.showModal()" />
                 <InboxBrand />
+                <InboxAction v-if="!narrow" :icon="hideSidebar ? MenuRound : MenuOpenRound" class="rail-toggle"
+                    :label="t(hideSidebar ? 'expandNav' : 'collapseNav')" :aria-expanded="!hideSidebar"
+                    aria-controls="inbox-rail" @click="hideSidebar = !hideSidebar" />
             </div>
             <InboxSearch ref="search" :box="box" />
             <div class="tools">
@@ -144,11 +154,13 @@ useEventListener(document, 'keydown', event => {
                     </div>
                     <n-switch v-model:value="box.autoRefresh" :aria-label="common('autoRefresh')" size="small" />
                 </div>
+                <InboxTypography v-if="!onlyReader || !box.compact" v-model:size="uiSize" v-model:zoom="mailZoom"
+                    @preferences="preferences = true" />
                 <InboxUtilities signed-in @settings="settings" @shortcuts="shortcuts = true" @logout="logout = true" />
             </div>
         </header>
         <div class="desk">
-            <InboxSidebar v-if="!narrow" :box="box" @filter="filter" @settings="settings" />
+            <InboxSidebar v-if="!narrow" v-show="!hideSidebar" id="inbox-rail" :box="box" @filter="filter" @settings="settings" />
             <dialog v-else ref="drawer" class="drawer" :aria-label="t('menu')" @click.self="drawer.close()">
                 <InboxSidebar :box="box" drawer @close="drawer.close()" @filter="filter" @settings="settings" />
             </dialog>
@@ -161,12 +173,18 @@ useEventListener(document, 'keydown', event => {
                     @pointerdown.prevent="$event.currentTarget.setPointerCapture($event.pointerId)"
                     @pointermove="resize" @lostpointercapture="saveWidth" @dblclick="storedWidth = 0"
                     @keydown.left.prevent="stepWidth(-16)" @keydown.right.prevent="stepWidth(16)" />
-                <InboxReader v-if="box.split || box.active" :box="box" ref="reader" @back="back" />
+                <InboxReader v-if="box.split || box.active" :box="box" ref="reader" v-model:zoom="mailZoom" @back="back">
+                    <template #typography>
+                        <InboxTypography v-if="box.compact" v-model:size="uiSize" v-model:zoom="mailZoom"
+                            @preferences="preferences = true" />
+                    </template>
+                </InboxReader>
             </main>
         </div>
     </div>
-    <n-modal v-model:show="preferences" preset="card" :title="t('appearance')" style="width: min(460px, calc(100vw - 28px));">
-        <Appearance private-view />
+    <n-modal v-model:show="preferences" preset="card" :title="t('appearance')" style="width: min(460px, calc(100vw - 28px));"
+        :content-style="{ maxHeight: 'min(670px, 72dvh)', overflowY: 'auto' }">
+        <Appearance private-view :compact="box.compact" />
     </n-modal>
     <n-modal v-model:show="shortcuts" preset="card" :title="t('shortcuts')" style="width: min(380px, calc(100vw - 28px));">
         <div class="shortcut" v-for="[key, label] in keys" :key="key">
@@ -189,42 +207,103 @@ useEventListener(document, 'keydown', event => {
 </template>
 
 <style scoped>
-.workspace { --rail-width: clamp(240px, 17.8vw, 276px); display: flex; flex-direction: column;
-    height: 100vh; height: 100dvh; max-width: 100vw; min-width: 0; overflow: hidden; }
-.masthead { flex: none; height: 76px; min-width: 0; display: grid; align-items: center;
-    grid-template-columns: var(--rail-width) minmax(0, 1fr) auto; padding-inline-end: 24px;
-    border-bottom: 1px solid var(--line); background: var(--surface); }
-.branding { display: flex; align-items: center; min-width: 0; padding-inline: 24px 16px; }
-.masthead .inbox-search { margin-inline-start: 20px; max-width: 660px; }
-.tools { justify-self: end; margin-inline-start: 20px; display: flex; align-items: center; }
-.sync { display: flex; align-items: center; gap: 3px; margin-right: 17px; border-right: 1px solid var(--line);
-    padding-right: 9px; font-size: 13px; color: var(--text); }
-.sync small { display: block; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.workspace {
+    --rail-width: clamp(250px, 18vw, 282px);
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    max-width: 100vw;
+    min-width: 0;
+    overflow: hidden;
+}
+.workspace[data-size="large"] { --rail-width: clamp(268px, 19.5vw, 300px); }
+.masthead {
+    flex: none;
+    display: grid;
+    grid-template-columns: var(--rail-width) minmax(0, 1fr) auto;
+    align-items: center;
+    min-height: 72px;
+    padding-inline-end: 22px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+}
+.branding, .tools, .sync { display: flex; align-items: center; }
+.branding { min-width: 0; gap: 10px; padding-inline: 22px 13px; }
+.rail-toggle { color: var(--muted); margin-inline-start: auto; }
+.masthead .inbox-search { margin-inline-start: 19px; max-width: 710px; }
+.tools { margin-inline-start: 20px; gap: 4px; }
+.sync {
+    gap: 13px;
+    margin-inline-end: 10px;
+    padding-inline-end: 21px;
+    border-right: 1px solid var(--line);
+    color: var(--text);
+    font-size: var(--small);
+    font-weight: 550;
+}
+.sync :deep(.n-switch) { margin: 0; }
+.sync small { display: block; font-size: var(--meta); line-height: 1.4; color: var(--muted); font-weight: 420; font-variant-numeric: tabular-nums; }
 .sync .sync-error { color: var(--danger); }
-.desk { min-height: 0; flex: 1; display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-.panes { position: relative; display: grid; min-width: 0; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.desk, .panes { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
+.desk { flex: 1; grid-template-columns: var(--rail-width) minmax(0, 1fr); }
+.no-rail .desk, .panes { grid-template-columns: minmax(0, 1fr); }
+.panes { position: relative; }
 .panes.split { grid-template-columns: var(--list-width) minmax(0, 1fr); }
-.splitter { position: absolute; top: 0; bottom: 0; left: calc(var(--list-width) - 4px); width: 7px; z-index: 4; cursor: col-resize; touch-action: none; }
-.splitter::after { content: ''; position: absolute; left: 2px; width: 3px; height: 100%; background: var(--accent);
-    opacity: 0; transition: opacity .2s; }
-.splitter:hover::after, .splitter.dragging::after, .splitter:focus-visible::after { opacity: .55; }
-.drawer { margin: 0; padding: 0; border: 0; color: var(--ink); background: var(--rail); max-height: none; height: 100dvh; overflow: hidden;
-    width: min(310px, 88vw); max-width: none; box-shadow: var(--drop); }
-.drawer::backdrop { background: rgb(15 31 27 / 40%); }
-.narrow .desk { grid-template-columns: minmax(0, 1fr); }
-.narrow .masthead { height: 68px; grid-template-columns: minmax(155px, auto) minmax(170px, 640px) auto; padding-inline: 12px; }
+.splitter {
+    position: absolute;
+    inset-block: 0;
+    left: calc(var(--list-width) - 4px);
+    width: 8px;
+    z-index: 4;
+    cursor: col-resize;
+    touch-action: none;
+}
+.splitter::before, .splitter::after { content: ''; position: absolute; left: 2px; width: 3px; border-radius: 4px; }
+.splitter::before { top: 50%; transform: translateY(-50%); height: 32px; background: var(--field-line); }
+.splitter::after { height: 100%; background: var(--accent); opacity: 0; transition: opacity .15s; }
+.splitter:hover::after, .splitter.dragging::after, .splitter:focus-visible::after { opacity: .65; }
+.drawer {
+    margin: 0;
+    border: 0;
+    padding: env(safe-area-inset-top) 0 0;
+    width: min(318px, 88vw);
+    max-width: none;
+    max-height: none;
+    height: 100dvh;
+    color: var(--ink);
+    background: var(--rail);
+    box-shadow: var(--drop);
+    overflow: hidden;
+}
+.drawer::backdrop { background: rgb(12 31 27 / 40%); }
+.narrow .masthead { min-height: 68px; grid-template-columns: minmax(165px, auto) minmax(160px, 1fr) auto; padding-inline: 12px; }
 .narrow .branding { padding-inline: 0; gap: 8px; }
 .narrow .inbox-search { margin-inline-start: 18px; }
 .shortcut { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: 7px; }
 .shortcut kbd { border: 1px solid #8a99975e; border-radius: 5px; padding: 1px 7px; font-size: 13px; }
 @media (max-width: 720px) {
-    .workspace .masthead { height: auto; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 4px;
-        padding: calc(8px + env(safe-area-inset-top)) 12px 11px; }
-    .workspace .branding { gap: 5px; }
-    .branding :deep(.inbox-brand) { gap: 7px; }
-    .branding :deep(.inbox-brand span) { font-size: 20px; letter-spacing: -.7px; }
-    .branding :deep(.inbox-brand svg) { width: 29px; height: 29px; }
-    .tools { margin: 0; }
+    .workspace .masthead {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 9px 4px;
+        padding: calc(8px + env(safe-area-inset-top)) 14px 12px;
+    }
+    .workspace .branding { gap: 6px; margin-left: -6px; }
+    .tools { margin: 0 -4px 0 0; gap: 0; }
     .workspace .masthead .inbox-search { margin: 0; max-width: none; grid-column: 1 / -1; grid-row: 2; }
+}
+@media (max-width: 359px) {
+    .workspace .masthead { padding-inline: 10px; }
+    .workspace .branding { gap: 2px; }
+    .tools :deep(.ib-icon) { width: 35px; }
+}
+@media (min-width: 560px) and (max-width: 720px) and (max-height: 500px) {
+    .workspace .masthead {
+        grid-template-columns: 164px minmax(0, 1fr) auto;
+        gap: 10px;
+        min-height: 58px;
+        padding: env(safe-area-inset-top) 12px 0;
+    }
+    .workspace .masthead .inbox-search { grid-column: auto; grid-row: auto; }
 }
 </style>

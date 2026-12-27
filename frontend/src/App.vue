@@ -10,6 +10,7 @@ import SettingsGate from './components/SettingsGate.vue'
 import { getNaiveLocaleConfig } from './i18n/naive-locale'
 import { DEFAULT_LOCALE, isSupportedLocale } from './i18n/utils'
 import { APP_CONFIG } from './config'
+import '@fontsource-variable/dm-sans/wght.css'
 
 const {
   isDark, loading, telegramApp, isTelegram, openSettings
@@ -19,6 +20,27 @@ const route = useRoute()
 const workspace = computed(() => route.name === 'admin' && openSettings.value.enablePrivateInbox && route.query.view !== 'classic')
 const { locale } = useI18n({ useScope: 'global' });
 const theme = computed(() => isDark.value ? darkTheme : null)
+const mailTheme = computed(() => {
+  if (!openSettings.value.enablePrivateInbox || isTelegram.value) return undefined
+  const dark = isDark.value
+  return {
+    common: {
+      primaryColor: dark ? '#83e2c4' : '#08725c',
+      primaryColorHover: dark ? '#a4efd6' : '#075f4c',
+      primaryColorPressed: dark ? '#69d1af' : '#054d3d',
+      textColor1: dark ? '#f0f6f5' : '#162c29',
+      textColor2: dark ? '#d6e2df' : '#344a46',
+      textColor3: dark ? '#acbebb' : '#5d706d',
+      borderColor: dark ? '#3b4d50' : '#dce6e2',
+      ...(dark && { popoverColor: '#253437', modalColor: '#1b2628' }),
+      borderRadius: '10px',
+      fontFamily: locale.value === 'ja'
+        ? '"DM Sans Variable", "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", system-ui, sans-serif'
+        : '"DM Sans Variable", "PingFang SC", "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif'
+    },
+    Tabs: { tabFontWeight: '500', tabFontWeightActive: '650' }
+  }
+})
 const localeConfig = computed(() => getNaiveLocaleConfig(isSupportedLocale(locale.value) ? locale.value : DEFAULT_LOCALE))
 
 watchEffect(() => {
@@ -60,7 +82,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <n-config-provider :locale="localeConfig.locale" :date-locale="localeConfig.dateLocale" :theme="theme">
+  <n-config-provider :locale="localeConfig.locale" :date-locale="localeConfig.dateLocale" :theme="theme" :theme-overrides="mailTheme">
     <n-global-style />
     <n-spin description="loading..." :show="loading">
       <n-notification-provider container-style="margin-top: 60px;">

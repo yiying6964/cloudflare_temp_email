@@ -40,8 +40,13 @@ const save = async () => {
 <template>
   <div class="mail-account">
     <n-text depth="3">{{ t('forwardingAccount') }}</n-text>
-    <n-text :type="identified ? 'success' : 'default'" :title="t('accountClassificationHint')" class="account-value">{{ display }}</n-text>
-    <n-button v-if="identified && saveLabel" text size="small" @click="openEditor">{{ t('editAccountLabel') }}</n-button>
+    <slot name="account" :display="display" :identified="identified">
+      <n-text :type="identified ? 'success' : 'default'" :title="t('accountClassificationHint')" class="account-value">{{ display }}</n-text>
+    </slot>
+    <n-button v-if="identified && saveLabel" text size="small" :aria-label="t('editAccountLabel')"
+      :title="t('editAccountLabel')" @click="openEditor">
+      <slot name="edit">{{ t('editAccountLabel') }}</slot>
+    </n-button>
     <n-modal v-model:show="editing" preset="card" :title="t('editAccountLabel')" :mask-closable="!saving"
       :closable="!saving" :close-on-esc="!saving" style="width: min(420px, calc(100vw - 32px));">
       <n-text class="account-value">{{ mail.forwarding_account }}</n-text>
